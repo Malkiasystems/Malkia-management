@@ -1,5 +1,5 @@
 // @ts-nocheck
-// wa-templates v5: WhatsApp templates managed from MalkiaOS.
+// wa-templates v6: WhatsApp templates managed from MalkiaOS.
 // v2 added the two invoice messages that carry the invoice PDF (thank-you, part paid).
 // v3 lets a template with no fixed use carry a PDF too (attach_pdf), for guides and
 //    weekly lessons. Nothing changes for the slots that already exist.
@@ -9,13 +9,16 @@
 //    fresh copy with the same wording at the provider, asks Meta to approve it, and points
 //    our record (and the setting the senders read) at the copy. The old id is kept in
 //    previous_sid. "list" marks the templates that still need this (needs_resend).
+// v6 lets the wording, the examples and the button labels be edited on the way (resubmit
+//    with body / samples / buttons). The blanks must stay the same, in number and order,
+//    because the senders fill them by position; buttons keep their count and their ids.
 //
 // POST { action: "list" }      WhatsApp Inbox permission. Every registered template with
 //                              Meta's current decision (refreshed from the provider).
 // POST { action: "create", slot, name, category, body, samples, buttons, attach_pdf }
 //                              Administrators only. Checks the draft against Meta's rules,
 //                              creates it, asks Meta to approve it, records it.
-// POST { action: "resubmit", id }
+// POST { action: "resubmit", id, body?, samples?, buttons? }
 //                              Administrators only. See v5 above.
 // Wording cannot be edited after submission (Meta's rule): a change is a new template.
 // Slots that can be created here: back_in_stock, invoice_thanks_pdf, invoice_part_pdf, or none.
@@ -325,8 +328,49 @@ Deno.serve(async (req) => {
       // Copy the wording exactly as the provider holds it, so the copy cannot drift from the original.
       const src = await twilio("GET", `https://content.twilio.com/v1/Content/${row.sid}`)
       if (!src.ok || !src.body || !src.body.types) return json({ error: `The provider could not return the existing template: ${(src.body && src.body.message) || src.status}` }, 502)
-      const types = src.body.types
+      const types = JSON.parse(JSON.stringify(src.body.types))
       const variables = { ...(src.body.variables || {}) }
+      // Optional edits. The copy is a new template at Meta, so its wording may change; the blanks may not.
+      const typeKeys = Object.keys(types).filter((k) => types[k] && typeof types[k].body === "string")
+      if (!typeKeys.length) return json({ error: "The existing template has no wording the provider can return, so it cannot be sent again from here." }, 409)
+      const oldBody = String(types[typeKeys[0]].body)
+      const oldBlanks = blankNumbers(oldBody)
+      const oldActions = (types["twilio/quick-reply"] && Array.isArray(types["twilio/quick-reply"].actions)) ? types["twilio/quick-reply"].actions : []
+      const newBody = typeof b.body === "string" ? b.body.replace(/\r\n/g, "\n").trim() : oldBody
+      const newTitles = Array.isArray(b.buttons) ? b.buttons.map((x) => String((x && x.title) || "").trim()) : oldActions.map((x) => String(x.title || ""))
+      const bad = []
+      // Wording rules apply only to changed wording; what Meta approved before goes through as it is.
+      if (newBody !== oldBody) {
+        if (newBody.trim().length < 10) bad.push("The message is too short.")
+        if (newBody.length > 1024) bad.push(`The message is ${newBody.length} characters; the limit is 1,024.`)
+        if (/\n\n\n/.test(newBody)) bad.push("Use at most one blank line between paragraphs.")
+        if (/\{\{[^}]*\}\}\s*\{\{/.test(newBody)) bad.push("Two blanks cannot sit next to each other; put words between them.")
+        if (/^\s*\{\{/.test(newBody)) bad.push("The message cannot start with a blank.")
+        if (/\}\}\s*$/.test(newBody)) bad.push("The message cannot end with a blank.")
+        if (/\{\{(?!\s*\d+\s*\}\})/.test(newBody)) bad.push("A blank must be written as a number in double braces, like {{1}}.")
+      }
+      const newBlanks = blankNumbers(newBody)
+      if (newBlanks.join(",") !== oldBlanks.join(",")) bad.push(`Keep the same blanks: ${oldBlanks.map((n) => `{{${n}}}`).join(", ") || "none"}. The system fills them in by position, so none can be added or removed (found ${newBlanks.map((n) => `{{${n}}}`).join(", ") || "none"}).`)
+      const order = (t) => [...String(t).matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1])).filter((n, i, a) => a.indexOf(n) === i).join(",")
+      if (!bad.length && order(newBody) !== order(oldBody)) bad.push("Keep the blanks in the same order as before.")
+      if (newTitles.length !== oldActions.length) bad.push(`This message has ${oldActions.length} button${oldActions.length === 1 ? "" : "s"}; the labels can change but none can be added or removed.`)
+      const seenT = new Set()
+      newTitles.forEach((t, i) => {
+        if (!t) bad.push(`Button ${i + 1} has no label.`)
+        if (t.length > 20) bad.push(`Button "${t}" is ${t.length} characters; the limit is 20.`)
+        if (seenT.has(t.toLowerCase())) bad.push(`Two buttons have the same label "${t}".`)
+        seenT.add(t.toLowerCase())
+      })
+      const newSamples = (b.samples && typeof b.samples === "object") ? b.samples : {}
+      oldBlanks.forEach((n) => {
+        const given = newSamples[String(n)]
+        if (given !== undefined) { if (!String(given).trim()) bad.push(`Give an example for blank {{${n}}}; Meta requires one.`); else variables[String(n)] = String(given).trim() }
+        else if (!String(variables[String(n)] || "").trim()) bad.push(`Give an example for blank {{${n}}}; Meta requires one.`)
+      })
+      if (bad.length) return json({ error: "The edited message cannot be sent yet.", problems: [...new Set(bad)] }, 400)
+      typeKeys.forEach((k) => { types[k].body = newBody })
+      if (oldActions.length) types["twilio/quick-reply"].actions = oldActions.map((x, i) => ({ ...x, title: newTitles[i] }))
+      const edited = newBody !== oldBody || oldActions.some((x, i) => String(x.title || "") !== newTitles[i])
       // A template that carries a file needs a sample file Meta can open. The stored link may have expired, so give a fresh one.
       const media = types["twilio/media"] && Array.isArray(types["twilio/media"].media) ? String(types["twilio/media"].media[0] || "") : ""
       const fileBlank = (media.match(/^\{\{\s*(\d+)\s*\}\}$/) || [])[1]
@@ -355,7 +399,9 @@ Deno.serve(async (req) => {
       }
 
       const now = new Date().toISOString()
-      const patch = { sid: c.body.sid, previous_sid: row.sid, meta_name: metaName === row.name ? null : metaName, resubmitted_at: now, status: mapStatus(a.body && a.body.status), rejection_reason: null, checked_at: now }
+      const bodySamples = {}
+      oldBlanks.forEach((n) => { bodySamples[String(n)] = variables[String(n)] })
+      const patch = { body: newBody, samples: bodySamples, buttons: oldActions.map((x, i) => ({ title: newTitles[i], id: x.id })), sid: c.body.sid, previous_sid: row.sid, meta_name: metaName === row.name ? null : metaName, resubmitted_at: now, status: mapStatus(a.body && a.body.status), rejection_reason: null, checked_at: now }
       const { data: saved, error: upErr } = await sb.from("wa_templates").update(patch).eq("id", row.id).select("*").maybeSingle()
       if (upErr) return json({ error: `Sent to Meta as ${c.body.sid} but not recorded here: ${upErr.message}` }, 500)
       // The senders for receipts, invoices, payslips and the waiting list read the id from this setting. Keep its other fields.
@@ -370,7 +416,7 @@ Deno.serve(async (req) => {
           if (setErr) return json({ error: `Sent to Meta and recorded, but the setting ${key} was not updated: ${setErr.message}` }, 500)
         }
       }
-      return json({ ok: true, submitted: true, meta_name: metaName, template: { ...saved, needs_resend: false } })
+      return json({ ok: true, submitted: true, edited, meta_name: metaName, template: { ...saved, needs_resend: false } })
     }
 
     return json({ error: `unknown action ${action}` }, 400)

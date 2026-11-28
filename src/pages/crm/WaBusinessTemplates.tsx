@@ -89,6 +89,9 @@ export default function WaBusinessTemplates() {
   const [notice, setNotice] = useState('')
   const [codeBusy, setCodeBusy] = useState(false)
   const [resendBusy, setResendBusy] = useState('')
+  // The template being looked over (and edited, if wanted) before it goes to Meta again.
+  const [edit, setEdit] = useState<{ id: string; body: string; original: string; samples: Record<string, string>; buttons: { title: string; id: string }[] } | null>(null)
+  const [editProblems, setEditProblems] = useState<string[]>([])
 
   const load = async () => {
     setLoading(true); setError('')
@@ -100,14 +103,28 @@ export default function WaBusinessTemplates() {
 
   // After the business number moves to another Meta account, each template must be sent to Meta again.
   const staleCount = rows.filter(r => r.needs_resend).length
+  const openResend = (t: Tpl) => {
+    const samples: Record<string, string> = {}
+    blanksIn(t.body || '').forEach(n => { samples[String(n)] = String(t.samples?.[String(n)] ?? '') })
+    setEdit({ id: t.id, body: t.body || '', original: t.body || '', samples, buttons: (t.buttons || []).map(b => ({ ...b })) })
+    setEditProblems([]); setError(''); setNotice('')
+  }
   const resend = async (t: Tpl) => {
-    if (!window.confirm(`Send "${t.name}" to Meta again for approval on the new Meta account?\n\nThe wording stays exactly the same. Until Meta approves it, this message cannot be sent.`)) return
-    setResendBusy(t.id); setError(''); setNotice('')
+    if (!edit || edit.id !== t.id) return
+    const changed = edit.body.trim() !== edit.original.trim() || edit.buttons.some((b, i) => b.title !== (t.buttons?.[i]?.title ?? ''))
+    // Checked here for a quick answer; the server checks again and is the one that decides.
+    const want = blanksIn(edit.original).join(','), got = blanksIn(edit.body).join(',')
+    if (want !== got) { setEditProblems([`Keep the same blanks (${blanksIn(edit.original).map(n => `{{${n}}}`).join(', ') || 'none'}). The system fills them in by position, so none can be added or removed.`]); return }
+    if (!window.confirm(`Send "${t.name}" to Meta for approval on the new Meta account?\n\n${changed ? 'The wording was changed, so Meta reviews it as new wording.' : 'The wording is exactly as before.'} Until Meta approves it, this message cannot be sent.`)) return
+    setResendBusy(t.id); setEditProblems([]); setError(''); setNotice('')
     try {
-      const r = await waTemplates({ action: 'resubmit', id: t.id })
-      setNotice(`${t.name} was sent to Meta again${r.meta_name && r.meta_name !== t.name ? ` (Meta knows it as ${r.meta_name})` : ''}. Press "Check with Meta" in a few minutes to see the decision.`)
-      await load()
-    } catch (e: any) { setError(e?.message || 'Could not send the template again') }
+      const r = await waTemplates({ action: 'resubmit', id: t.id, body: edit.body, samples: Object.fromEntries(Object.entries(edit.samples).filter(([, v]) => String(v).trim())), buttons: edit.buttons.map(b => ({ title: b.title })) })
+      setNotice(`${t.name} was sent to Meta again${changed ? ' with the new wording' : ''}${r.meta_name && r.meta_name !== t.name ? ` (Meta knows it as ${r.meta_name})` : ''}. Press "Check with Meta" in a few minutes to see the decision.`)
+      setEdit(null); await load()
+    } catch (e: any) {
+      if (e?.problems?.length) setEditProblems(e.problems)
+      else setEditProblems([e?.message || 'Could not send the template again'])
+    }
     setResendBusy('')
   }
 
@@ -325,11 +342,66 @@ export default function WaBusinessTemplates() {
               <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '9px 11px', borderRadius: 9, border: '1px solid #E8A0A0', background: '#FCEDED' }}>
                 <div style={{ fontSize: 13, color: '#8F1D1D', flex: 1, minWidth: 220 }}>Approved on the old Meta account only. It cannot be sent from the business number until Meta approves it on the new account.</div>
                 {canCreate && (
-                  <button onClick={() => resend(t)} disabled={!!resendBusy} style={{ ...primary, display: 'inline-flex', alignItems: 'center', gap: 7, opacity: resendBusy && resendBusy !== t.id ? .5 : 1 }}>
+                  <button onClick={() => openResend(t)} disabled={!!resendBusy || edit?.id === t.id} style={{ ...primary, display: 'inline-flex', alignItems: 'center', gap: 7, opacity: (resendBusy && resendBusy !== t.id) || edit?.id === t.id ? .5 : 1 }}>
                     <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v6h-6" /></svg>
-                    {resendBusy === t.id ? 'Sending...' : 'Send again to Meta'}
+                    Send again to Meta
                   </button>
                 )}
+              </div>
+            )}
+            {edit?.id === t.id && (
+              <div style={{ marginTop: 10, padding: 14, borderRadius: 10, border: '1px solid var(--accent)', background: 'var(--surface)' }}>
+                <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--text)' }}>Look it over before it goes to Meta</div>
+                <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 3, lineHeight: 1.5 }}>
+                  You can change the words{edit.buttons.length ? ', the examples and the button labels' : ' and the examples'}. Keep the blanks ({blanksIn(edit.original).map(n => `{{${n}}}`).join(', ') || 'none'}) as they are: the system fills them in by position.{t.has_media ? ` The ${t.media_kind === 'image' ? 'image' : 'PDF'} is attached automatically.` : ''} Leave everything as it is to send the wording Meta approved before.
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: 20 }}>
+                  <div>
+                    <label style={lbl}>Message</label>
+                    <textarea value={edit.body} onChange={e => setEdit({ ...edit, body: e.target.value })} rows={7} style={{ ...inp, resize: 'vertical', lineHeight: 1.5 }} />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 3 }}>
+                      <span style={{ fontSize: 11, color: edit.body.length > 1024 ? '#B42318' : 'var(--text3)' }}>{edit.body.length} of 1,024 characters</span>
+                      {edit.body !== edit.original && <button onClick={() => setEdit({ ...edit, body: edit.original })} style={{ ...btn, padding: '3px 9px', fontSize: 11.5 }}>Put back the approved wording</button>}
+                    </div>
+                    {blanksIn(edit.body).length > 0 && <label style={lbl}>An example for each blank (Meta requires these)</label>}
+                    {blanksIn(edit.body).map(n => (
+                      <div key={n} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                        <span style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--text2)', width: 44 }}>{`{{${n}}}`}</span>
+                        <input value={edit.samples[String(n)] || ''} onChange={e => setEdit({ ...edit, samples: { ...edit.samples, [String(n)]: e.target.value } })} placeholder="type an example" style={{ ...inp, borderColor: (edit.samples[String(n)] || '').trim() ? 'var(--border)' : '#E8B93E' }} />
+                      </div>
+                    ))}
+                    {edit.buttons.length > 0 && <label style={lbl}>Button labels (20 characters each)</label>}
+                    {edit.buttons.map((b, i) => (
+                      <input key={i} value={b.title} maxLength={20} onChange={e => setEdit({ ...edit, buttons: edit.buttons.map((x, j) => j === i ? { ...x, title: e.target.value } : x) })} style={{ ...inp, marginBottom: 6 }} />
+                    ))}
+                  </div>
+                  <div>
+                    <label style={lbl}>How the customer will see it</label>
+                    <div style={{ background: '#E5DDD5', borderRadius: 12, padding: 14, display: 'flex', flexDirection: 'column' }}>
+                      {t.has_media && t.media_kind === 'image' && <div style={{ background: '#D9E7E5', color: '#3B5754', borderRadius: 10, marginBottom: 5, height: 120, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 600 }}>The image</div>}
+                      <div style={{ background: '#fff', color: '#111B21', borderRadius: 10, padding: '9px 11px', fontSize: 14, lineHeight: 1.45, whiteSpace: 'pre-wrap', wordBreak: 'break-word', boxShadow: '0 1px 1px rgba(0,0,0,.12)' }}>{fillPreview(edit.body, edit.samples)}</div>
+                      {t.has_media && t.media_kind !== 'image' && (
+                        <div style={{ background: '#fff', color: '#111B21', borderRadius: 10, padding: '8px 11px', marginTop: 5, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, boxShadow: '0 1px 1px rgba(0,0,0,.12)' }}>
+                          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B42318" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>
+                          The PDF
+                        </div>
+                      )}
+                      {edit.buttons.filter(b => b.title.trim()).map((b, i) => (
+                        <div key={i} style={{ background: '#fff', color: '#027EB5', borderRadius: 10, padding: '9px 11px', marginTop: 5, fontSize: 14, fontWeight: 600, textAlign: 'center', boxShadow: '0 1px 1px rgba(0,0,0,.12)' }}>{b.title}</div>
+                      ))}
+                    </div>
+                    {editProblems.length > 0 && (
+                      <div style={{ marginTop: 12, padding: 12, borderRadius: 10, border: '1px solid #E8A0A0', background: '#FCEDED', color: '#8F1D1D', fontSize: 13 }}>
+                        <div style={{ fontWeight: 800, marginBottom: 4 }}>Fix before sending to Meta</div>
+                        <ul style={{ margin: 0, paddingLeft: 18, lineHeight: 1.5 }}>{editProblems.map((p, i) => <li key={i}>{p}</li>)}</ul>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+                  <button onClick={() => { setEdit(null); setEditProblems([]) }} disabled={!!resendBusy} style={btn}>Cancel</button>
+                  <button onClick={() => resend(t)} disabled={!!resendBusy} style={primary}>{resendBusy === t.id ? 'Sending...' : 'Send to Meta'}</button>
+                </div>
               </div>
             )}
             {t.status === 'rejected' && <div style={{ marginTop: 10, fontSize: 13, color: '#8F1D1D' }}><b>Meta's reason:</b> {t.rejection_reason || 'none given'}. Wording cannot be edited; create a corrected template with a new name.</div>}
