@@ -160,5 +160,5 @@ export async function waTemplates(payload: Record<string, unknown>) {
     err.problems = j?.problems
     throw err
   }
-  return j as { ok: true; can_create?: boolean; templates?: any[]; problems?: string[]; submitted?: boolean; template?: any }
+  return j as { ok: true; can_create?: boolean; account_changed_at?: string | null; templates?: any[]; problems?: string[]; submitted?: boolean; meta_name?: string; template?: any }
 }

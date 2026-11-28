@@ -22,6 +22,7 @@ interface Tpl {
   body: string; samples: Record<string, string>; buttons: { title: string; id: string }[]; has_media: boolean; media_kind?: string | null
   status: string; rejection_reason: string | null; is_active: boolean; submitted_by_name: string | null
   created_at: string; checked_at: string | null
+  needs_resend?: boolean; resubmitted_at?: string | null; meta_name?: string | null
 }
 const SLOT_LABEL: Record<string, string> = {
   back_in_stock: 'Waiting list: back in stock with offer', receipt_pdf: 'Receipt (PDF)', receipt_text: 'Receipt (text)',
@@ -37,6 +38,8 @@ const STATUS: Record<string, { label: string; bg: string; fg: string }> = {
   disabled: { label: 'Disabled by Meta', bg: '#FCE4E4', fg: '#8F1D1D' },
   unknown:  { label: 'Not known', bg: 'var(--surface2)', fg: 'var(--text2)' },
 }
+// Approved on the old Meta account only: it cannot be sent from the number until it is sent to Meta again.
+const NOT_ON_ACCOUNT = { label: 'Not on the new Meta account', bg: '#FCE4E4', fg: '#8F1D1D' }
 
 // The agreed waiting-list message. The four blanks must stay in this order,
 // because the waiting list fills them: name, product, percent, price.
@@ -85,6 +88,7 @@ export default function WaBusinessTemplates() {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [codeBusy, setCodeBusy] = useState(false)
+  const [resendBusy, setResendBusy] = useState('')
 
   const load = async () => {
     setLoading(true); setError('')
@@ -93,6 +97,19 @@ export default function WaBusinessTemplates() {
     setLoading(false)
   }
   useEffect(() => { load() }, [])
+
+  // After the business number moves to another Meta account, each template must be sent to Meta again.
+  const staleCount = rows.filter(r => r.needs_resend).length
+  const resend = async (t: Tpl) => {
+    if (!window.confirm(`Send "${t.name}" to Meta again for approval on the new Meta account?\n\nThe wording stays exactly the same. Until Meta approves it, this message cannot be sent.`)) return
+    setResendBusy(t.id); setError(''); setNotice('')
+    try {
+      const r = await waTemplates({ action: 'resubmit', id: t.id })
+      setNotice(`${t.name} was sent to Meta again${r.meta_name && r.meta_name !== t.name ? ` (Meta knows it as ${r.meta_name})` : ''}. Press "Check with Meta" in a few minutes to see the decision.`)
+      await load()
+    } catch (e: any) { setError(e?.message || 'Could not send the template again') }
+    setResendBusy('')
+  }
 
   const blanks = useMemo(() => (draft ? blanksIn(draft.body) : []), [draft])
   const missingPresets = Object.keys(PRESETS).filter(slot => !rows.some(r => r.slot === slot))
@@ -156,6 +173,15 @@ export default function WaBusinessTemplates() {
 
       {notice && <div style={{ ...card, borderColor: '#9BD3B0', background: '#EAF8F0', color: '#12683A', fontSize: 13, fontWeight: 600 }}>{notice}</div>}
       {error && <div style={{ ...card, borderColor: '#E8A0A0', background: '#FCEDED', color: '#8F1D1D', fontSize: 13 }}>{error}</div>}
+
+      {!loading && staleCount > 0 && (
+        <div style={{ ...card, borderColor: '#E8A0A0', background: '#FCEDED', color: '#8F1D1D', fontSize: 13, lineHeight: 1.5, display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8F1D1D" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginTop: 1 }}><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
+          <div>
+            <b>The business number moved to a new Meta account.</b> Meta approves templates per account, so {staleCount === 1 ? '1 template is' : `${staleCount} templates are`} not usable until sent to Meta again. Messages that use {staleCount === 1 ? 'it' : 'them'} fail until Meta approves {staleCount === 1 ? 'it' : 'them'}.{canCreate ? ' Press "Send again to Meta" on each one below, starting with the receipt.' : ' An administrator has to send them again.'}
+          </div>
+        </div>
+      )}
 
       {canCreate && !draft && !loading && needsLoginCode && (
         <div style={{ ...card, borderColor: '#E8B93E', background: '#FFF6DA', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -278,7 +304,7 @@ export default function WaBusinessTemplates() {
       {!loading && rows.length === 0 && !error && <div style={{ padding: 30, textAlign: 'center', color: 'var(--text3)' }}>No templates yet.</div>}
 
       {rows.map(t => {
-        const st = STATUS[t.status] || STATUS.unknown
+        const st = t.needs_resend ? NOT_ON_ACCOUNT : (STATUS[t.status] || STATUS.unknown)
         const reclass = t.meta_category && t.category && t.meta_category.toUpperCase() !== t.category.toUpperCase()
         return (
           <div key={t.id} style={{ ...card, opacity: t.is_active ? 1 : .6 }}>
@@ -295,11 +321,24 @@ export default function WaBusinessTemplates() {
             </div>
             <div style={{ marginTop: 10, padding: '9px 11px', borderRadius: 9, background: 'var(--surface2)', fontSize: 13.5, lineHeight: 1.5, color: 'var(--text)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{t.body || '(wording not available)'}</div>
             {t.buttons?.length > 0 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>{t.buttons.map((b, i) => <span key={i} style={{ fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 8, border: '1px solid var(--border)', color: 'var(--text2)' }}>{b.title}</span>)}</div>}
+            {t.needs_resend && (
+              <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '9px 11px', borderRadius: 9, border: '1px solid #E8A0A0', background: '#FCEDED' }}>
+                <div style={{ fontSize: 13, color: '#8F1D1D', flex: 1, minWidth: 220 }}>Approved on the old Meta account only. It cannot be sent from the business number until Meta approves it on the new account.</div>
+                {canCreate && (
+                  <button onClick={() => resend(t)} disabled={!!resendBusy} style={{ ...primary, display: 'inline-flex', alignItems: 'center', gap: 7, opacity: resendBusy && resendBusy !== t.id ? .5 : 1 }}>
+                    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v6h-6" /></svg>
+                    {resendBusy === t.id ? 'Sending...' : 'Send again to Meta'}
+                  </button>
+                )}
+              </div>
+            )}
             {t.status === 'rejected' && <div style={{ marginTop: 10, fontSize: 13, color: '#8F1D1D' }}><b>Meta's reason:</b> {t.rejection_reason || 'none given'}. Wording cannot be edited; create a corrected template with a new name.</div>}
             {t.status !== 'rejected' && t.rejection_reason && <div style={{ marginTop: 10, fontSize: 13, color: '#8F1D1D' }}>{t.rejection_reason}</div>}
             {reclass && <div style={{ marginTop: 10, fontSize: 13, color: '#7A5200' }}>Meta classed this as <b>{t.meta_category?.toLowerCase()}</b>, not {t.category.toLowerCase()} as submitted. It is charged at Meta's rate for that type.</div>}
             <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text3)' }}>
               {t.submitted_by_name ? `Submitted by ${t.submitted_by_name}` : 'Submitted'} on {new Date(t.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+              {t.resubmitted_at ? ` \u00b7 sent again ${new Date(t.resubmitted_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+              {t.meta_name ? ` \u00b7 Meta's name: ${t.meta_name}` : ''}
               {t.checked_at ? ` \u00b7 checked with Meta ${new Date(t.checked_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
             </div>
           </div>

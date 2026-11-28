@@ -1,15 +1,22 @@
 // @ts-nocheck
-// wa-templates v4: WhatsApp templates managed from MalkiaOS.
+// wa-templates v5: WhatsApp templates managed from MalkiaOS.
 // v2 added the two invoice messages that carry the invoice PDF (thank-you, part paid).
 // v3 lets a template with no fixed use carry a PDF too (attach_pdf), for guides and
 //    weekly lessons. Nothing changes for the slots that already exist.
 // v4 adds an image as the other kind of attachment (attach: "pdf" | "image").
+// v5 adds "resubmit": send an existing template to Meta again after the business number
+//    moved to a new Meta account (templates are approved per Meta account). It makes a
+//    fresh copy with the same wording at the provider, asks Meta to approve it, and points
+//    our record (and the setting the senders read) at the copy. The old id is kept in
+//    previous_sid. "list" marks the templates that still need this (needs_resend).
 //
 // POST { action: "list" }      WhatsApp Inbox permission. Every registered template with
 //                              Meta's current decision (refreshed from the provider).
 // POST { action: "create", slot, name, category, body, samples, buttons, attach_pdf }
 //                              Administrators only. Checks the draft against Meta's rules,
 //                              creates it, asks Meta to approve it, records it.
+// POST { action: "resubmit", id }
+//                              Administrators only. See v5 above.
 // Wording cannot be edited after submission (Meta's rule): a change is a new template.
 // Slots that can be created here: back_in_stock, invoice_thanks_pdf, invoice_part_pdf, or none.
 // The receipt, credit-invoice and payslip templates are tied to code, so they are listed but
@@ -113,6 +120,20 @@ async function refresh(row) {
   const patch = { status: mapStatus(w.status), rejection_reason: w.rejection_reason || null, meta_category: w.category || row.meta_category || null, checked_at: new Date().toISOString() }
   await sb.from("wa_templates").update(patch).eq("id", row.id)
   return { ...row, ...patch }
+}
+
+// When the business number moved to another Meta account (null if it never did).
+async function accountChangedAt() {
+  const { data } = await sb.from("system_settings").select("value").eq("key", "wa_account_changed_at").maybeSingle()
+  const t = data && data.value ? Date.parse(String(data.value).replace(/^"|"$/g, "")) : NaN
+  return Number.isFinite(t) ? t : null
+}
+// Approved on the old Meta account and not sent again since the move: unusable on the number.
+const needsResend = (row, changedAt) => {
+  if (!changedAt || !row || !row.is_active || !row.sid) return false
+  if (String(row.category || "").toUpperCase() === "AUTHENTICATION" || row.slot === "login_code") return false
+  if (Date.parse(row.created_at) >= changedAt) return false
+  return !row.resubmitted_at || Date.parse(row.resubmitted_at) < changedAt
 }
 
 // Templates created before this screen existed live only in system_settings; bring them into the register once.
@@ -230,8 +251,9 @@ Deno.serve(async (req) => {
       const { data: rows, error } = await sb.from("wa_templates").select("*").order("created_at", { ascending: false })
       if (error) return json({ error: error.message }, 500)
       const out = []
-      for (const r of rows || []) out.push(await refresh(r))
-      return json({ ok: true, can_create: who.admin, templates: out })
+      const changedAt = await accountChangedAt()
+      for (const r of rows || []) { const x = await refresh(r); out.push({ ...x, needs_resend: needsResend(x, changedAt) }) }
+      return json({ ok: true, can_create: who.admin, account_changed_at: changedAt ? new Date(changedAt).toISOString() : null, templates: out })
     }
 
     if (action === "check") return json({ ok: true, problems: problems(b) })
@@ -288,6 +310,67 @@ Deno.serve(async (req) => {
         await sb.from("system_settings").upsert({ key: `wa_template_${draft.slot}`, value: JSON.stringify({ sid: c.body.sid, name: draft.name }) }, { onConflict: "key" })
       }
       return json({ ok: true, submitted: a.ok, template: saved })
+    }
+
+    if (action === "resubmit") {
+      if (!who.admin) return json({ error: "Only an administrator can send a template to Meta." }, 403)
+      const { data: row, error: rowErr } = await sb.from("wa_templates").select("*").eq("id", String(b.id || "")).maybeSingle()
+      if (rowErr) return json({ error: rowErr.message }, 500)
+      if (!row) return json({ error: "That template was not found." }, 404)
+      if (!row.is_active || !row.sid) return json({ error: "Only a template that is in use can be sent again." }, 409)
+      if (String(row.category || "").toUpperCase() === "AUTHENTICATION" || row.slot === "login_code") return json({ error: "The login-code message is sent to Meta with its own button at the top of this page." }, 409)
+      const changedAt = await accountChangedAt()
+      if (!needsResend(row, changedAt)) return json({ error: "This template has already been sent to Meta on the current account. Use Check with Meta to see its decision." }, 409)
+
+      // Copy the wording exactly as the provider holds it, so the copy cannot drift from the original.
+      const src = await twilio("GET", `https://content.twilio.com/v1/Content/${row.sid}`)
+      if (!src.ok || !src.body || !src.body.types) return json({ error: `The provider could not return the existing template: ${(src.body && src.body.message) || src.status}` }, 502)
+      const types = src.body.types
+      const variables = { ...(src.body.variables || {}) }
+      // A template that carries a file needs a sample file Meta can open. The stored link may have expired, so give a fresh one.
+      const media = types["twilio/media"] && Array.isArray(types["twilio/media"].media) ? String(types["twilio/media"].media[0] || "") : ""
+      const fileBlank = (media.match(/^\{\{\s*(\d+)\s*\}\}$/) || [])[1]
+      if (fileBlank) {
+        const sampleUrl = row.media_kind === "image" ? await sampleImageUrl()
+          : row.slot ? ((await sampleInvoicePdfUrl()) || (await sampleDocumentPdfUrl())) : await sampleDocumentPdfUrl()
+        if (!sampleUrl) return json({ error: "The sample file for Meta could not be prepared. Nothing was sent. Try again." }, 500)
+        variables[fileBlank] = sampleUrl
+      }
+      const category = ["MARKETING", "UTILITY"].includes(String(row.category || "").toUpperCase()) ? String(row.category).toUpperCase() : "UTILITY"
+
+      const c = await twilio("POST", "https://content.twilio.com/v1/Content", { friendly_name: row.name, language: src.body.language || row.language || "sw", variables, types })
+      if (!c.ok || !c.body || !c.body.sid) return json({ error: `The provider refused the copy: ${(c.body && c.body.message) || c.status}. Nothing was changed.` }, 502)
+      // Same name first. If the provider says the name is taken, one more try with _b added (only Meta sees that name).
+      let metaName = row.name
+      let a = await twilio("POST", `https://content.twilio.com/v1/Content/${c.body.sid}/ApprovalRequests/whatsapp`, { name: metaName, category })
+      let firstRefusal = ""
+      if (!a.ok) {
+        firstRefusal = String((a.body && a.body.message) || a.status)
+        metaName = `${row.name}_b`
+        a = await twilio("POST", `https://content.twilio.com/v1/Content/${c.body.sid}/ApprovalRequests/whatsapp`, { name: metaName, category })
+      }
+      if (!a.ok) {
+        await twilio("DELETE", `https://content.twilio.com/v1/Content/${c.body.sid}`)
+        return json({ error: `Meta did not accept the submission: ${firstRefusal}. Second try as ${metaName}: ${(a.body && a.body.message) || a.status}. Nothing was changed.` }, 502)
+      }
+
+      const now = new Date().toISOString()
+      const patch = { sid: c.body.sid, previous_sid: row.sid, meta_name: metaName === row.name ? null : metaName, resubmitted_at: now, status: mapStatus(a.body && a.body.status), rejection_reason: null, checked_at: now }
+      const { data: saved, error: upErr } = await sb.from("wa_templates").update(patch).eq("id", row.id).select("*").maybeSingle()
+      if (upErr) return json({ error: `Sent to Meta as ${c.body.sid} but not recorded here: ${upErr.message}` }, 500)
+      // The senders for receipts, invoices, payslips and the waiting list read the id from this setting. Keep its other fields.
+      if (row.slot) {
+        const key = `wa_template_${row.slot}`
+        const { data: cur } = await sb.from("system_settings").select("value").eq("key", key).maybeSingle()
+        let v = {}
+        try { v = cur && cur.value ? (typeof cur.value === "string" ? JSON.parse(cur.value) : cur.value) : {} } catch (_e) { v = {} }
+        // Only move the setting if it still points at this template (a newer one may have replaced it).
+        if (!v.sid || v.sid === row.sid) {
+          const { error: setErr } = await sb.from("system_settings").upsert({ key, value: JSON.stringify({ ...v, sid: c.body.sid, name: row.name }) }, { onConflict: "key" })
+          if (setErr) return json({ error: `Sent to Meta and recorded, but the setting ${key} was not updated: ${setErr.message}` }, 500)
+        }
+      }
+      return json({ ok: true, submitted: true, meta_name: metaName, template: { ...saved, needs_resend: false } })
     }
 
     return json({ error: `unknown action ${action}` }, 400)
