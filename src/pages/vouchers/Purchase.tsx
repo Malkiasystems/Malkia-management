@@ -15,7 +15,7 @@ import type { Page } from '../../lib/types'
 
 interface Props { onNav: (p: Page) => void }
 interface DBProduct { id: string; sku: string; name: string; cost_price: number; qty_on_hand: number }
-interface DBSupplier { id: string; name: string; balance_tzs: number }
+interface DBSupplier { id: string; name: string; balance_tzs: number; ap_account_id?: string | null }
 interface DBAccount { id: string; code: string; name: string; type: string; category: string | null; balance: number | null }
 interface PurchaseLine { productId: string; description: string; qty: number; unitCost: number; amount: number }
 
@@ -134,7 +134,7 @@ export default function Purchase({ onNav }: Props) {
     if (data) setProducts(data)
   }
   const loadSuppliers = async () => {
-    const { data } = await supabase.from('suppliers').select('id, name, balance_tzs').eq('is_active', true).order('name')
+    const { data } = await supabase.from('suppliers').select('id, name, balance_tzs, ap_account_id').eq('is_active', true).order('name')
     if (data) setSuppliers(data)
   }
 
@@ -156,7 +156,7 @@ export default function Purchase({ onNav }: Props) {
         payment_terms: 'COD',
         is_supplier: true, is_vendor: false,
         is_active: true,
-      }).select('id, name, balance_tzs').single()
+      }).select('id, name, balance_tzs, ap_account_id').single()
       if (error || !created) throw new Error(error?.message || 'Insert failed')
       setSuppliers(prev => [...prev, { ...created, balance_tzs: created.balance_tzs ?? 0 }].sort((a, b) => a.name.localeCompare(b.name)))
       set('supplier', created.id)
@@ -265,18 +265,18 @@ export default function Purchase({ onNav }: Props) {
       const inventoryAcct = accounts.find(a => a.code === '1110')
 
       const postingBatch = new StockVoucher('purchase')
-      const apAcct = accounts.find(a => a.code === '2010')
+      const supplierObj = suppliers.find(s => s.id === form.supplier)
+      const apAcct = accounts.find(a => supplierObj?.ap_account_id ? a.id===supplierObj.ap_account_id && a.type==='liability' : a.code==='2010')
       if (!inventoryAcct) {
         const codes = accounts.filter(a => a.type === 'asset').slice(0, 8).map(a => a.code).join(', ')
         throw new Error(`Inventory account (code 1110) not found in Chart of Accounts. Asset accounts present: ${codes || 'none'}. Add 1110 = Inventory in Chart of Accounts and try again.`)
       }
-      if (form.paymentMode === 'credit' && !apAcct) throw new Error('Accounts Payable (2010) not found in Chart of Accounts. Add it and try again.')
+      if (form.paymentMode === 'credit' && !apAcct) throw new Error('No active payable account is configured for this supplier.')
       // Sanity: pay account must not be the inventory account itself
       if (form.paymentMode !== 'credit' && form.payAccount === inventoryAcct.id) {
         throw new Error('You selected the Inventory account as the pay-from account. Pick a Cash or Bank account instead.')
       }
 
-      const supplierObj = suppliers.find(s => s.id === form.supplier)
       const supplierName = supplierObj?.name || 'Supplier'
       const isCredit = form.paymentMode === 'credit'
 
@@ -408,7 +408,7 @@ export default function Purchase({ onNav }: Props) {
       postLabel={posting ? 'Posting…' : (form.paymentMode === 'credit' ? 'Post on Account' : 'Post & Pay')}
       journalNote={
         form.paymentMode === 'credit'
-          ? 'Dr Inventory (1110) · Cr Accounts Payable (2010) · Stock updated immediately · Open AP entry created'
+          ? 'Dr Inventory (1110) · Cr supplier AP · Stock updated immediately · Open AP entry created'
           : `Dr Inventory (1110) · Cr ${payAcct ? `${payAcct.name} (${payAcct.code})` : 'the account you pick below'} · Stock updated immediately · No open AP`
       }
     >

@@ -286,10 +286,18 @@ export async function postCashSale(params: PostParams): Promise<PostResult> {
       }
     }
   }
-  if (!isPOD && !isSplit && currentMethod.showRef && !paymentRef.trim()) {
+  if (!isPOD && (!isSplit || total > totalSplitPaid) && currentMethod.showRef && !paymentRef.trim()) {
     return { success: false, error: `Please enter the ${currentMethod.label} transaction reference number` }
   }
 
+  if (!isPOD && isSplit) {
+    if (totalSplitPaid > total || splitLines.some(l => l.amount < 0)) return {success:false, error:'Split payments exceed the sale total or contain a negative amount.'}
+    for (const line of splitLines.filter(l => l.amount > 0)) {
+      const method = PAYMENT_METHODS.find(m => m.id === line.methodId)
+      if (!method || !line.accountId) return { success: false, error: 'Select a receiving account for every split payment.' }
+      if (method.showRef && !line.ref.trim()) return { success: false, error: 'Enter the transaction reference for ' + method.label }
+    }
+  }
   const postingDate = today()
 
   // Reference guard on the money-in side of a cash sale (M-Pesa / bank /
@@ -486,7 +494,9 @@ export async function updateCashSale(params: UpdateParams): Promise<{ success: b
     const postingBatch = new StockVoucher('cash_sale_edit', { voucher_id: voucherId, updated_at: editVoucherData.updated_at })
     const newSubtotal = lineItems.reduce((sum, l) => sum + l.amount, 0)
     const deliveryTotal = (parseInt(townDelivery) || 0) + (parseInt(upcountryShipping) || 0)
-    const newTotal = newSubtotal + deliveryTotal
+    const discount = Number(editVoucherData.postedDiscount || 0)
+    const newTotal = newSubtotal + deliveryTotal - discount
+    if (newTotal < 0 || (isSplit && (totalSplitPaid > newTotal || splitLines.some(l => l.amount < 0)))) throw new Error('Review the split payment amounts.')
 
     // ── 1. Customer info
     const cleaned = waInput.replace(/[\s+\-()]/g, '')
@@ -531,6 +541,9 @@ export async function updateCashSale(params: UpdateParams): Promise<{ success: b
       subtotal: newSubtotal,
       total_amount: newTotal,
       payment_method: paymentLabel,
+      delivery_fee: deliveryTotal,
+      payment_ref: !isPOD && currentMethod.showRef && newTotal > (isSplit ? totalSplitPaid : 0) ? paymentRef.trim() || null : null,
+      deposit_account_id: !isPOD && currentMethod.showRef && newTotal > (isSplit ? totalSplitPaid : 0) ? accountMap[currentMethod.accountCode] : null,
       payment_split: paymentSplitData,                    // ← previously missing (root cause)
       status: isPOD ? 'draft' : 'posted',
       description: `Cash Sale — ${newCustName.trim()}`,
@@ -556,7 +569,7 @@ export async function updateCashSale(params: UpdateParams): Promise<{ success: b
 
     // ── 6. RE-POST journal_lines with new amounts and (potentially new) accounts
     if (journalId) {
-      const neededCodes = ['4010', '5010', '1110', '1050', '2085']
+      const neededCodes = ['4010', '5010', '1110', '1050', '2085', '4040']
       const { data: acctData } = await supabase.from('accounts').select('id, code').in('code', neededCodes)
       const acct = (code: string) => acctData?.find(a => a.code === code)?.id
       const revenueId = acct('4010')
@@ -585,6 +598,11 @@ export async function updateCashSale(params: UpdateParams): Promise<{ success: b
 
       const jLines: any[] = [...receiptLines]
       let ln = nextLineNumber
+      if (discount > 0) {
+        const discountAccount = acct('4040')
+        if (!discountAccount) throw new Error('Referral discount account is unavailable.')
+        jLines.push({journal_id:journalId,line_number:ln++,account_id:discountAccount,description:'Referral discount',debit:discount,credit:0})
+      }
       jLines.push({ journal_id: journalId, line_number: ln++, account_id: revenueId, description: `Sales — ${ref}`, debit: 0, credit: newSubtotal })
       jLines.push({ journal_id: journalId, line_number: ln++, account_id: cogsId, description: `COGS — ${ref}`, debit: cogsTotal, credit: 0 })
       jLines.push({ journal_id: journalId, line_number: ln++, account_id: inventoryId, description: `Inventory out — ${ref}`, debit: 0, credit: cogsTotal })

@@ -114,7 +114,7 @@ export default function MobileNav({ current, onNav, stockMode }: Props) {
   const { permissions, user } = useAuth()
   const [drawer, setDrawer] = useState(false)
 
-  const allowed = (p: Page) => canAccessPage(p, permissions)
+  const allowed = (p: Page) => canAccessPage(p, permissions, user?.is_super_admin)
   const go = (p: Page) => { setDrawer(false); onNav(p) }
 
   const tabs = (stockMode ? STOCK_TABS : TABS).filter(t => allowed(t.page))

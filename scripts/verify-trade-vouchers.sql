@@ -3,11 +3,11 @@ begin;
 set local lock_timeout='4s';
 select set_config('request.jwt.claims',jsonb_build_object('sub',gen_random_uuid(),'role','authenticated','email','trade-qa@example.invalid')::text,true);
 insert into users(id,email,full_name,is_active,permissions)
-values(auth.uid(),'trade-qa@example.invalid','Trade voucher rollback test',true,'{}');
+values(auth.uid(),'trade-qa@example.invalid','Trade voucher rollback test',true,array['accounting.create','accounting.receipt','reports.view']);
 set local role authenticated;
 do $test$
 declare
-  sid uuid:=gen_random_uuid(); cid uuid:=gen_random_uuid(); cash uuid; ap uuid; ar uuid;
+  product uuid; grn uuid:=gen_random_uuid(); sid uuid:=gen_random_uuid(); cid uuid:=gen_random_uuid(); cash uuid; ap uuid; ar uuid;
   inv uuid; credit uuid; key uuid; bs numeric; initial_cash numeric; got numeric;
   req jsonb; bill jsonb; r jsonb; payment jsonb; receipt jsonb; gl numeric; n integer;
   dt date:=(now() at time zone 'Africa/Dar_es_Salaam')::date; blank uuid:=gen_random_uuid();
@@ -18,8 +18,11 @@ begin
   select id into strict ar from accounts where code='1050';
   insert into suppliers(id,code,name,ap_account_id,balance_tzs) values(sid,'QA-'||left(sid::text,8),'Trade QA supplier',ap,0);
   insert into customers(id,name,is_active,balance,customer_type) values(cid,'Trade QA customer',true,0,'wholesale');
-  bill:=jsonb_build_object('kind','purchase_invoice','request_id',gen_random_uuid(),'party_id',sid,'date',dt,'amount',100,
-    'lines',jsonb_build_array(jsonb_build_object('description','QA service','qty',2,'cost',50)));
+  select id into strict product from products where sku='SUP-001';
+  insert into vouchers(id,ref,type,posting_date,description,status,supplier_id,total_amount) values(grn,'GRN-QA','grn',dt,'QA goods received','posted',sid,200);
+  insert into voucher_lines(voucher_id,line_number,product_id,qty,unit_cost,total) values(grn,1,product,4,50,200);
+  bill:=jsonb_build_object('kind','purchase_invoice','request_id',gen_random_uuid(),'supplier_ref','Q-1','grn_ref','GRN-QA','party_id',sid,'date',dt,'amount',100,
+    'lines',jsonb_build_array(jsonb_build_object('description','QA Folic Acid','product_id',product,'qty',2,'cost',50)));
   r:=post_trade_voucher(bill);
   if r<>post_trade_voucher(bill) then raise exception 'Bill replay failed'; end if;
   select id into strict inv from vendor_ledger_entries where supplier_id=sid and document_ref=r->>'ref' and remaining_amount=100;
@@ -33,7 +36,15 @@ begin
   select id into strict credit from vendor_ledger_entries where supplier_id=sid and document_ref=r->>'ref' and is_open and remaining_amount=-20;
   if (select is_open from vendor_ledger_entries where id=inv) or (select balance_tzs from suppliers where id=sid)<>-20
       or (select balance from accounts where id=ap)<>bs+20 then raise exception 'AP overpayment mismatch'; end if;
-  r:=post_trade_voucher(bill||jsonb_build_object('request_id',gen_random_uuid()));
+  begin
+    perform post_trade_voucher(bill||jsonb_build_object('request_id',gen_random_uuid(),'supplier_ref',' q-1 '));
+    raise exception 'Accepted duplicate bill';
+  exception when others then if sqlerrm not like 'Supplier invoice %already been posted%' then raise; end if; end;
+  begin
+    perform post_trade_voucher(bill||jsonb_build_object('request_id',gen_random_uuid(),'supplier_ref','Q-2','grn_ref','missing'));
+    raise exception 'Accepted unknown GRN';
+  exception when others then if sqlerrm not like 'No eligible posted GRN%' then raise; end if; end;
+  r:=post_trade_voucher(bill||jsonb_build_object('request_id',gen_random_uuid(),'supplier_ref','Q-2'));
   select id into strict inv from vendor_ledger_entries where supplier_id=sid and document_ref=r->>'ref';
   key:=gen_random_uuid();
   perform apply_trade_credit('AP',sid,credit,inv,20,key);
@@ -50,8 +61,8 @@ begin
   r:=post_trade_voucher(req);
   if r<>post_trade_voucher(req) or (r->>'id')::uuid<>pv or (select remaining_amount from vendor_ledger_entries where id=inv)<>70 then raise exception 'Approved payment failed'; end if;
 
-  insert into customer_ledger_entries(customer_id,posting_date,document_ref,document_type,amount,remaining_amount,is_open)
-    values(cid,dt,'QA-TRADE-AR','invoice',80,80,true) returning id into inv;
+  r:=post_trade_voucher(jsonb_build_object('kind','debit_note','request_id',gen_random_uuid(),'party_id',cid,'date',dt,'amount',80));
+  select id into strict inv from customer_ledger_entries where document_ref=r->>'ref' and customer_id=cid and document_type='debit_note';
   receipt:=jsonb_build_object('kind','cash_receipt','date',dt,'party_id',cid,'cash_id',cash,'method','cash');
   req:=receipt||jsonb_build_object('request_id',gen_random_uuid(),'amount',30,'allocations',jsonb_build_array(jsonb_build_object('id',inv,'amount',30)));
   r:=post_trade_voucher(req);
@@ -78,9 +89,9 @@ begin
   key:=gen_random_uuid();
   select count(*) into n from journals;
   begin
-    perform post_trade_voucher(bill||jsonb_build_object('request_id',key,'lines',jsonb_build_array(jsonb_build_object('qty',1,'cost',100,'product_id',blank))));
+    perform post_trade_voucher(bill||jsonb_build_object('request_id',key,'supplier_ref','Q-3','lines',jsonb_build_array(jsonb_build_object('qty',1,'cost',100,'product_id',blank))));
     raise exception 'Accepted missing product';
-  exception when foreign_key_violation then null; end;
+  exception when others then if sqlerrm not like 'Bill items, quantities or values exceed%' then raise; end if; end;
   if exists(select 1 from vouchers where posting_request_id=key) or (select count(*) from journals)<>n or (select balance_tzs from suppliers where id=sid)<>70 then raise exception 'Failed bill left posting effects'; end if;
   -- A direct vendor expense must stay off AP but remain visible on the vendor statement.
   select id into strict blank from accounts where type='expense' and is_active order by code limit 1;

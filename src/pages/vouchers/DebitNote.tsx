@@ -1,11 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../../lib/supabase'
-import { statementLine } from '../../lib/postingGuard'
 import VoucherPage from '../../components/VoucherPage'
 import { FG } from '../../components/FormHelpers'
 import Toast from '../../components/Toast'
-import { nextRef, insertJournalWithRetry } from '../../lib/refs'
-import { today, tzs, getPostedBy } from '../../lib/utils'
+import { nextRef } from '../../lib/refs'
+import { today, tzs } from '../../lib/utils'
 import type { Page } from '../../lib/types'
 
 interface Props { onNav: (p: Page) => void }
@@ -13,6 +12,7 @@ interface Props { onNav: (p: Page) => void }
 export default function DebitNote({ onNav }: Props) {
   const [toast, setToast] = useState('')
   const [toastType, setToastType] = useState<'success'|'error'>('success')
+  const requestId = useRef(crypto.randomUUID())
   const [posting, setPosting] = useState(false)
   const [custResults, setCustResults] = useState<{id:string;name:string;balance:number}[]>([])
   const [selectedCust, setSelectedCust] = useState<{id:string;name:string;balance:number}|null>(null)
@@ -27,67 +27,28 @@ export default function DebitNote({ onNav }: Props) {
   }
 
   const searchCust = async (val: string) => {
+    setSelectedCust(null)
     set('customer', val)
     if (val.length < 2) { setCustResults([]); setShowDrop(false); return }
     const { data } = await supabase.from('customers').select('id, name, balance').or(`name.ilike.%${val}%`).limit(6)
     if (data && data.length > 0) { setCustResults(data); setShowDrop(true) }
-    setSelectedCust(null)
   }
 
   const showToast = (msg: string, type: 'success'|'error' = 'success') => { setToast(msg); setToastType(type) }
 
   const post = async () => {
-    if (!form.customer.trim()) { showToast('Customer name required', 'error'); return }
+    if (!selectedCust) { showToast('Choose a customer from the search results.', 'error'); return }
     if (!form.amount || parseFloat(form.amount) <= 0) { showToast('Amount required', 'error'); return }
     if (!form.reason) { showToast('Select a reason', 'error'); return }
     setPosting(true)
     const amount = parseFloat(form.amount)
     try {
-      const { data: acctData } = await supabase.from('accounts').select('id, code').in('code', ['4010', '1050'])
-      const revenueId = acctData?.find(a => a.code === '4010')?.id
-      const arId = acctData?.find(a => a.code === '1050')?.id
-      if (!revenueId || !arId) throw new Error('Revenue (4010) or AR (1050) account not found')
-
-      const { data: jRaw, error: jErr } = await insertJournalWithRetry({
-        ref: 'JV-' + form.ref, posting_date: form.date,
-        description: `Debit Note — ${form.customer} — ${form.ref}`,
-        journal_type: 'debit_note', source_type: 'debit_note', source_ref: form.ref,
-        posted_by: getPostedBy(), status: 'posted',
-      })  
-      if (jErr || !jRaw) throw new Error(jErr?.message || "Journal insert failed")
-      const j = jRaw
-
-      const jLines = [
-        { journal_id: j.id, line_number: 1, account_id: arId, description: `AR increased — ${form.customer} — ${form.ref}`, debit: amount, credit: 0 },
-        { journal_id: j.id, line_number: 2, account_id: revenueId, description: `Revenue — ${form.reason}`, debit: 0, credit: amount },
-      ]
-      const { error: jlErr } = await supabase.from('journal_lines').insert(jLines)
-      if (jlErr) throw new Error(jlErr.message)
-
-      await Promise.all([
-        supabase.rpc('update_account_balance', { p_account_id: arId, p_debit: amount, p_credit: 0 }),
-        supabase.rpc('update_account_balance', { p_account_id: revenueId, p_debit: 0, p_credit: amount }),
-      ])
-
-      await supabase.from('vouchers').insert({
-        ref: form.ref, type: 'debit_note', posting_date: form.date,
-        description: `Debit Note — ${form.customer}`,
-        total_amount: amount, status: 'posted', journal_id: j.id,
-        customer_id: selectedCust?.id || null,
-        notes: `${form.reason}${form.originalInv ? ' · Orig: ' + form.originalInv : ''} ${form.notes}`.trim(),
-        posted_by: getPostedBy(),
-      })
-
-      if (selectedCust?.id) {
-        await statementLine(supabase.from('customer_ledger_entries').insert({
-          customer_id: selectedCust.id, posting_date: form.date,
-          document_type: 'debit_note', document_ref: form.ref,
-          description: `Debit Note — ${form.reason}`,
-          amount, remaining_amount: amount, is_open: true, journal_id: j.id,
-        }), { ref: form.ref, what: "its line on the customer's statement" })
-      }
-
-      showToast(`${form.ref} posted · Dr AR (1050) / Cr Revenue (4010) · ${form.customer} balance increased by ${tzs(amount)}`)
+      const {data,error} = await supabase.rpc('post_trade_voucher',{p:{
+        kind:'debit_note',request_id:requestId.current,party_id:selectedCust.id,date:form.date,amount,
+        notes:[form.reason,form.originalInv,form.notes].filter(Boolean).join(' · '),
+      }})
+      if (error) throw error
+      showToast(`${data.ref} posted · ${selectedCust.name} balance increased by ${tzs(amount)}`)
       setTimeout(() => onNav('vouchers'), 1500)
     } catch (err: any) {
       console.error(err); showToast(err.message || 'Something went wrong', 'error')

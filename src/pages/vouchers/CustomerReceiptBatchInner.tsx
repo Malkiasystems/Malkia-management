@@ -153,7 +153,7 @@ export default function CustomerReceiptBatchInner({
     const load = async () => {
       const { data } = await supabase.from('customers')
         .select('id, name, company, contact_person, customer_number, balance, whatsapp')
-        .in('customer_type', ['wholesale', 'debtor'])
+        .or('customer_type.in.(wholesale,debtor),balance.gt.0')
         .eq('is_active', true)
         .eq('is_hidden', false)
         .order('name')
@@ -217,7 +217,7 @@ export default function CustomerReceiptBatchInner({
       .from('customer_ledger_entries')
       .select('id, document_ref, posting_date, due_date, amount, remaining_amount')
       .eq('customer_id', c.id)
-      .eq('document_type', 'invoice')
+      .in('document_type', ['invoice','debit_note'])
       .eq('is_open', true)
       .gt('remaining_amount', 0)
       .order('posting_date', { ascending: true })

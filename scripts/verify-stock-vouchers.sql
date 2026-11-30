@@ -3,7 +3,7 @@ begin;
 set local lock_timeout='4s';
 set local statement_timeout='25s';
 select set_config('request.jwt.claims',jsonb_build_object('sub',gen_random_uuid(),'role','authenticated','email','stock-check@example.invalid')::text,true);
-insert into public.users(id,email,full_name,is_active,permissions) values(auth.uid(),'stock-check@example.invalid','Stock check',true,'{}');
+insert into public.users(id,email,full_name,is_active,permissions) values(auth.uid(),'stock-check@example.invalid','Stock check',true,array['inventory.grn','inventory.adjust','inventory.view','accounting.create','sales.create']);
 set local role authenticated;
 create function pg_temp.entry(t text,r jsonb) returns jsonb language sql as $$
  select jsonb_build_object('table',t,'row',jsonb_build_object('id',gen_random_uuid())||r)
@@ -22,15 +22,15 @@ begin
   select id into strict id1 from products where sku='SUP-001';
   select id into strict id2 from products where id<>id1 and is_active limit 1;
   select id,balance_tzs into strict supplier,left_ap from suppliers where is_active limit 1;
-  select id into strict a from accounts where code='1110'; select id into strict b from accounts where code='2010';
+  select id into strict a from accounts where code='1110'; select coalesce(s.ap_account_id,(select id from accounts where code='2010')) into strict b from suppliers s where s.id=supplier;
   select qty_on_hand into strict start_qty from product_locations where location_id=loc and product_id=id1;
   expected_qty:=start_qty;
   for rc in select * from (values ('purchase',2,'purchase'),('grn',1,'purchase'),('purchase_return',-2,'purchase_return'),('sales_return',1,'return'),('credit_note',1,'return'),('internal_use',-1,'internal_use'),('stock_adjustment',-1,'write_off'),('kit_assembly',-1,'assembly_out')) t(kind,q,entry_type) loop
     name_:=rc.kind; amount:=abs(rc.q)*10; ref_:='QA-'||name_||'-'||left(gen_random_uuid()::text,8); j:=gen_random_uuid(); v:=gen_random_uuid();
     hdr:=jsonb_build_object('id',v,'type',name_,'ref',ref_,'posting_date',current_date,'description','QA','status','posted','journal_id',j,'total_amount',amount);
     ops:=jsonb_build_array(pg_temp.entry('journals',jsonb_build_object('id',j,'ref','JV-'||ref_,'posting_date',current_date,'description','QA','journal_type',name_)),
-      pg_temp.entry('journal_lines',jsonb_build_object('journal_id',j,'line_number',1,'account_id',a,'debit',amount,'credit',0)),
-      pg_temp.entry('journal_lines',jsonb_build_object('journal_id',j,'line_number',2,'account_id',b,'debit',0,'credit',amount)));
+      pg_temp.entry('journal_lines',jsonb_build_object('journal_id',j,'line_number',1,'account_id',case when name_='purchase_return' then b else a end,'debit',amount,'credit',0)),
+      pg_temp.entry('journal_lines',jsonb_build_object('journal_id',j,'line_number',2,'account_id',case when name_='purchase_return' then a else b end,'debit',0,'credit',amount)));
     if name_='credit_note' then
       insert into vouchers(id,type,ref,description,posting_date,status) values(v,name_,ref_,'QA',current_date,'pending_approval');
       ops:=ops||pg_temp.patch('vouchers',v,jsonb_build_object('status','posted','journal_id',j));

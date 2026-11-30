@@ -1,3 +1,5 @@
+import { creditRefund } from './creditRefund'
+import { postSalesReturn } from './salesReturnPost'
 import { StockVoucher } from './stockVoucher'
 // ════════════════════════════════════════════════════════════════════════════
 // approvalExecutor.ts
@@ -409,14 +411,12 @@ async function executeCreditNote(c: ExecuteContext): Promise<ExecutorResult> {
   const acct = (code: string) => acctData?.find(a => a.code === code)?.id
   const revenueId = acct('4010')
   const arId = acct('1050')
-  const cashId = acct('1100')
   const cogsId = acct('5010')
   const inventoryId = acct('1110')
 
   if (!revenueId) return { success: false, error: 'Revenue account (4010) missing' }
-  // If no customer, credit comes out of cash; if customer, reduces AR
-  const counterId = p.customerId ? arId : cashId
-  if (!counterId) return { success: false, error: 'AR (1050) or Cash (1100) account missing' }
+  if (!arId) throw new Error('AR account 1050 is missing.')
+  const refund = await creditRefund(p.originalRef,p.customerId,p.amount,arId)
 
   // Journal header
 
@@ -437,9 +437,8 @@ async function executeCreditNote(c: ExecuteContext): Promise<ExecutorResult> {
   let ln = 1
   jLines.push({ journal_id: journal.id, line_number: ln++, account_id: revenueId,
     description: `Revenue reduced — ${p.form.reason}`, debit: p.amount, credit: 0 })
-  jLines.push({ journal_id: journal.id, line_number: ln++, account_id: counterId,
-    description: `${p.customerId ? 'AR reduced' : 'Cash refunded'} — ${p.customerName} — ${p.form.ref}`,
-    debit: 0, credit: p.amount })
+  for (const l of refund.legs) jLines.push({journal_id:journal.id,line_number:ln++,...l,debit:0,
+    description:refund.cash ? `Refund of ${p.originalRef}` : `AR credit — ${p.customerName}`})
 
   const doRestore = p.hasInventory && p.restoreStock && cogsId && inventoryId && p.creditCOGS && p.creditCOGS > 0
   if (doRestore) {
@@ -463,7 +462,7 @@ async function executeCreditNote(c: ExecuteContext): Promise<ExecutorResult> {
       customer_id: p.customerId, posting_date: p.form.date,
       document_type: 'credit_note', document_ref: p.form.ref,
       description: `Credit Note — ${p.form.reason}`,
-      amount: -p.amount, remaining_amount: -p.amount, is_open: true, journal_id: journal.id,
+      amount: refund.cash ? 0 : -p.amount, remaining_amount: refund.cash ? 0 : -p.amount, is_open: !refund.cash, journal_id: journal.id,
     })
   }
 
@@ -495,86 +494,8 @@ async function executeCreditNote(c: ExecuteContext): Promise<ExecutorResult> {
 //   Dr Inventory (1110)      ← stock restored
 //   Cr COGS (5010)           ← COGS reversed
 async function executeSalesReturn(c: ExecuteContext): Promise<ExecutorResult> {
-  const p = c.payload as {
-    form: {
-      date: string; ref: string; customer: string; wa?: string;
-      originalRef?: string; reason: string; refundMethod: string;
-      refundAccountId: string; locationCode: string;
-    }
-    lines: Array<{ productId: string; name: string; qty: number; salePrice: number; costPrice: number; amount: number }>
-    total: number
-    cogsReversal: number
-  }
-
-  const { data: acctData, error: aErr } = await supabase
-    .from('accounts').select('id, code').in('code', ['4050', '5010', '1110', '2020'])
-  if (aErr) return { success: false, error: 'Account lookup: ' + aErr.message }
-  const acct = (code: string) => acctData?.find(a => a.code === code)?.id
-  const returnsId = acct('4050')
-  const cogsId = acct('5010')
-  const inventoryId = acct('1110')
-  const vatId = acct('2020')
-  if (!returnsId || !cogsId || !inventoryId) {
-    return { success: false, error: 'Required accounts missing (4050, 5010, 1110)' }
-  }
-
   const { vatEnabled, vatRate } = await getTaxSettings()
-  const vat = vatEnabled ? Math.round(p.total * vatRate / (100 + vatRate)) : 0
-  const netReturn = p.total - vat
-
-  const postingBatch = new StockVoucher('sales_return')
-  const journal = postingBatch.insert('journals', {
-    ref: 'JV-' + p.form.ref,
-    posting_date: p.form.date,
-    description: `Sales Return — ${p.form.customer} — ${p.form.ref}`,
-    journal_type: 'sales_return',
-    source_type: 'sales_return',
-    source_ref: p.form.ref,
-    posted_by: c.executedByName,
-    status: 'posted',
-  })
-
-  const jLines: any[] = [
-    { journal_id: journal.id, line_number: 1, account_id: returnsId!,
-      description: `Sales return — ${p.form.customer}`, debit: netReturn, credit: 0 },
-  ]
-  if (vat > 0 && vatId) {
-    jLines.push({ journal_id: journal.id, line_number: 2, account_id: vatId,
-      description: `VAT reversal — ${p.form.ref}`, debit: vat, credit: 0 })
-  }
-  if (p.form.refundAccountId) {
-    jLines.push({ journal_id: journal.id, line_number: jLines.length + 1, account_id: p.form.refundAccountId,
-      description: `Refund — ${p.form.customer}`, debit: 0, credit: p.total })
-  }
-  jLines.push({ journal_id: journal.id, line_number: jLines.length + 1, account_id: inventoryId!,
-    description: `Stock restored — ${p.form.ref}`, debit: p.cogsReversal, credit: 0 })
-  jLines.push({ journal_id: journal.id, line_number: jLines.length + 1, account_id: cogsId!,
-    description: `COGS reversal — ${p.form.ref}`, debit: 0, credit: p.cogsReversal })
-
-  postingBatch.insert('journal_lines', jLines)
-
-  // Flip voucher
-  postingBatch.update('vouchers', c.referenceId, {
-      status: 'posted', journal_id: journal.id, posted_by: c.executedByName,
-      posted_at: new Date().toISOString(),
-    })
-
-  // Restore stock — same as CreditNote
-  const { data: locRow } = await supabase.from('stock_locations')
-    .select('id, code, name').eq('code', p.form.locationCode).maybeSingle()
-
-  for (const line of p.lines) {
-    if (!line.productId) continue
-      postingBatch.move({
-        product_id: line.productId, entry_type: 'return',
-        document_type: 'sales_return', document_ref: p.form.ref,
-        posting_date: p.form.date, qty: line.qty, cost_amount: line.costPrice * line.qty,
-        location: locRow || null,
-      })
-  }
-
-  await postingBatch.commit()
-
+  await postSalesReturn(c.payload,c.executedByName,vatEnabled ? vatRate : 0,c.referenceId)
   return { success: true, voucherId: c.referenceId }
 }
 

@@ -508,7 +508,7 @@ function AppContent() {
   const [employeeLink, setEmployeeLink] = useState<{ userId: string; id: string | null } | null>(null)
   const hrmCanManage = permissions.includes('hrm.confidential')
   const isHrmPage = page === 'hrm' || page.startsWith('hrm-')
-  const hrmAllowed = isHrmPage && canAccessPage(page, permissions)
+  const hrmAllowed = isHrmPage && canAccessPage(page, permissions, user?.is_super_admin)
   const verified = !!user && (!user.mfa_enabled || isMfaVerifiedThisSession(user.id))
   const hrmLinked = !!user && employeeLink?.userId === user.id
   const linkedEmployeeId = hrmLinked ? employeeLink?.id ?? null : null
@@ -605,7 +605,7 @@ function AppContent() {
   }
 
   // Check if current user can access the page
-  const hasAccess = canAccessPage(page, permissions)
+  const hasAccess = canAccessPage(page, permissions, user?.is_super_admin)
 
   const renderPage = () => {
     // Show access denied if user doesn't have permission

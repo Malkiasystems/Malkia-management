@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { useAuth } from '../lib/useAuth'
 import { tzs } from '../lib/utils'
 
 export interface TradeOpenItem {
@@ -21,6 +22,8 @@ interface Difference {
 export default function TradeReconciliation({ side, items, reload }: {
   side: 'AR' | 'AP'; items: TradeOpenItem[]; reload: () => Promise<void>
 }) {
+  const { user, permissions } = useAuth()
+  const canApply = user?.is_super_admin || permissions.includes(side === 'AR' ? 'accounting.receipt' : 'accounting.create')
   const [differences, setDifferences] = useState<Difference[]>([])
   const [error, setError] = useState('')
   const [creditId, setCreditId] = useState('')
@@ -42,7 +45,7 @@ export default function TradeReconciliation({ side, items, reload }: {
   }, [side, version])
   const credits = items.filter(i => i.remaining < 0)
   const credit = credits.find(i => i.id === creditId)
-  const invoices = items.filter(i => i.party === credit?.party && i.type === 'invoice' && i.remaining > 0)
+  const invoices = items.filter(i => i.party === credit?.party && (i.type === 'invoice' || i.type === 'debit_note') && i.remaining > 0)
   const invoice = invoices.find(i => i.id === invoiceId)
   const amount = credit && invoice ? Math.min(-credit.remaining, invoice.remaining) : 0
   const apply = async () => {
@@ -73,7 +76,7 @@ export default function TradeReconciliation({ side, items, reload }: {
           <td>{tzs(d.stored_balance)}</td><td>{tzs(d.statement_balance)}</td><td>{tzs(d.open_balance)}</td></tr>)}</tbody>
       </table></div>
     </details>}
-    {credits.length > 0 && <details className="card" style={{padding:16,marginBottom:12}}>
+    {canApply && credits.length > 0 && <details className="card" style={{padding:16,marginBottom:12}}>
       <summary>Apply a credit to an invoice</summary>
       <label>Available credit<select className="form-input" disabled={busy} value={creditId} onChange={e => {
         setCreditId(e.target.value); setInvoiceId(''); setMessage(''); request.current = crypto.randomUUID()

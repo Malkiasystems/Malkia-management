@@ -87,7 +87,7 @@ export function CustomerPaymentFlow({
       const { data } = await supabase
         .from('customers')
         .select('id, name, company, contact_person, customer_number, balance, whatsapp')
-        .in('customer_type', ['wholesale', 'debtor'])
+        .or('customer_type.in.(wholesale,debtor),balance.gt.0')
         .eq('is_active', true)
         .eq('is_hidden', false)
         .order('name')
@@ -190,7 +190,7 @@ export function CustomerPaymentFlow({
       .eq('customer_id', c.id)
       .eq('is_open', true)
       .gt('remaining_amount', 0)
-      .in('document_type', ['invoice'])  // only unpaid invoices — ignore credits/other
+      .in('document_type', ['invoice','debit_note'])  // only unpaid invoices — ignore credits/other
       .order('posting_date', { ascending: true })
 
     const invoices: OpenInvoice[] = (ledger || []).map(l => ({
