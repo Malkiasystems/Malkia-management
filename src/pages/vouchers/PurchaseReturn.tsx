@@ -19,7 +19,7 @@ export default function PurchaseReturn({ onNav }: Props) {
   const [toastType, setToastType] = useState<'success'|'error'>('success')
   const [posting, setPosting] = useState(false)
   const [products, setProducts] = useState<{id:string;name:string;cost_price:number;qty_on_hand:number}[]>([])
-  const [suppliers, setSuppliers] = useState<{id:string;name:string}[]>([])
+  const [suppliers, setSuppliers] = useState<{id:string;name:string;ap_account_id:string|null}[]>([])
   const [locations, setLocations] = useState<StockLoc[]>([])
   const [lines, setLines] = useState<ReturnLine[]>([{ productId: '', qty: 1, costPrice: 0, amount: 0 }])
   const [form, setForm] = useState({ date: today(), ref: '', supplierId: '', originalGrn: '', reason: 'defective', locationCode: '' })
@@ -32,7 +32,7 @@ export default function PurchaseReturn({ onNav }: Props) {
     setForm(f => ({ ...f, ref }))
     const [{ data: prods }, { data: sups }, { data: locs }] = await Promise.all([
       supabase.from('products').select('id, name, cost_price, qty_on_hand').eq('is_active', true).order('name'),
-      supabase.from('suppliers').select('id, name').eq('is_active', true).order('name'),
+      supabase.from('suppliers').select('id, name, ap_account_id').eq('is_active', true).order('name'),
       supabase.from('stock_locations').select('id, code, name').eq('is_active', true).order('code'),
     ])
     if (prods) setProducts(prods)
@@ -73,12 +73,12 @@ export default function PurchaseReturn({ onNav }: Props) {
     try {
 
       const postingBatch = new StockVoucher('purchase_return')
-      const { data: acctData } = await supabase.from('accounts').select('id, code').in('code', ['2010', '1110'])
-      const apId = acctData?.find(a => a.code === '2010')?.id
-      const inventoryId = acctData?.find(a => a.code === '1110')?.id
-      if (!apId || !inventoryId) throw new Error('AP (2010) or Inventory (1110) account not found')
-
       const supplier = suppliers.find(s => s.id === form.supplierId)
+      const { data: accounts,error } = await supabase.from('accounts').select('id,code,type').eq('is_active',true)
+      if (error) throw error
+      const apId = accounts.find(a=>a.type==='liability' && (supplier?.ap_account_id ? a.id===supplier.ap_account_id : a.code==='2010'))?.id
+      const inventoryId = accounts.find(a=>a.code==='1110')?.id
+      if (!apId || !inventoryId) throw new Error('Supplier AP or Inventory account is unavailable.')
       const jRaw = postingBatch.insert('journals', {
         ref: 'JV-' + form.ref, posting_date: form.date,
         description: `Purchase Return — ${supplier?.name} — ${form.ref}`,
@@ -118,7 +118,7 @@ export default function PurchaseReturn({ onNav }: Props) {
       postingBatch.insert('vendor_ledger_entries', { supplier_id: form.supplierId, posting_date: form.date, document_type: 'credit_note', document_ref: form.ref, description: 'Purchase return', amount_tzs: -total, remaining_amount: -total, is_open: true, journal_id: j.id })
       await postingBatch.commit()
 
-      showToast(`${form.ref} posted · Dr AP (2010) / Cr Inventory (1110) · ${tzs(total)}`)
+      showToast(`${form.ref} posted · Dr supplier AP / Cr Inventory (1110) · ${tzs(total)}`)
       setTimeout(() => onNav('vouchers'), 1500)
     } catch (err: any) {
       console.error(err); showToast(err.message || 'Something went wrong', 'error')
@@ -128,7 +128,7 @@ export default function PurchaseReturn({ onNav }: Props) {
   return (
     <VoucherPage title="Purchase Return" icon="" subtitle="Return goods to supplier — reduces AP and stock" color="rgba(168,85,247,.12)"
       onPost={post} postLabel={posting ? 'Posting…' : 'Post Return'}
-      journalNote="Dr AP Suppliers (2010) · Cr Inventory (1110) · Stock reduced · Supplier balance reduced">
+      journalNote="Dr supplier payable account · Cr Inventory (1110) · Stock reduced · Supplier balance reduced">
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="form-row">
           <FG label="Return Ref" req><input className="form-input" value={form.ref} readOnly  /></FG>

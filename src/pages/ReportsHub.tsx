@@ -1,3 +1,4 @@
+import { canAccessPage, useAuth } from '../lib/useAuth'
 import type { Page } from '../lib/types'
 
 interface Props { onNav: (p: Page) => void }
@@ -23,6 +24,7 @@ const RIcon = ({ name }: { name: string }) => {
 }
 
 export default function ReportsHub({ onNav }: Props) {
+  const { user, permissions } = useAuth()
   const SECTIONS = [
     {
       title: 'Financial Statements', reports: [
@@ -55,7 +57,7 @@ export default function ReportsHub({ onNav }: Props) {
         { name: 'Import Register', icon: 'ship', page: 'import-register' as Page, desc: 'Multi-stage purchases · KPIs · PDFs' },
       ]
     },
-  ]
+  ].map(section => ({ ...section, reports: section.reports.filter(report => canAccessPage(report.page, permissions, user?.is_super_admin)) })).filter(section => section.reports.length)
   return (
     <div className="page">
       <div className="page-header">

@@ -1,4 +1,4 @@
-import { StockVoucher } from '../../lib/stockVoucher'
+import { postSalesReturn, type ReturnLine } from '../../lib/salesReturnPost'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import VoucherPage from '../../components/VoucherPage'
@@ -14,7 +14,6 @@ import { useUserLocation } from '../../lib/useUserLocation'
 import type { Page } from '../../lib/types'
 
 interface Props { onNav: (p: Page) => void }
-interface ReturnLine { productId: string; name: string; qty: number; salePrice: number; costPrice: number; amount: number }
 interface StockLoc { id: string; code: string; name: string }
 
 export default function SalesReturn({ onNav }: Props) {
@@ -77,6 +76,8 @@ export default function SalesReturn({ onNav }: Props) {
     if (!form.customer.trim()) { showToast('Customer name required', 'error'); return }
     if (lines.every(l => !l.productId)) { showToast('Add at least one product', 'error'); return }
     if (form.refundMethod !== 'credit' && form.refundMethod !== 'exchange' && !form.refundAccountId) { showToast('Select refund account', 'error'); return }
+    if (form.refundMethod === 'credit' && !form.originalRef.trim()) { showToast('Enter the original sale reference for store credit.', 'error'); return }
+    if (form.refundMethod === 'exchange' && lines.some(l => l.productId && !l.replacementId)) { showToast('Choose a replacement for each returned item.', 'error'); return }
     if (!user) { showToast('You must be signed in', 'error'); return }
     // Defence in depth: locked users cannot accept returns into another location.
     if (!userLoc.canPostFrom(form.locationCode)) {
@@ -98,66 +99,8 @@ export default function SalesReturn({ onNav }: Props) {
 
     setPosting(true)
     try {
-      const { data: acctData } = await supabase.from('accounts').select('id, code').in('code', ['4050', '5010', '1110', '2020'])
-      const acct = (code: string) => acctData?.find(a => a.code === code)?.id
-      const returnsId = acct('4050')
-      const cogsId = acct('5010')
-      const inventoryId = acct('1110')
-      const vatId = acct('2020')
-      if (!returnsId || !cogsId || !inventoryId) throw new Error('Required accounts not found. Ensure 4050 Sales Returns exists in Chart of Accounts.')
-
-      const vat = vatEnabled ? Math.round(total * vatRate / (100 + vatRate)) : 0
-      const netReturn = total - vat
-
-      const postingBatch = new StockVoucher('sales_return')
-      const jRaw = postingBatch.insert('journals', {
-        ref: 'JV-' + form.ref, posting_date: form.date,
-        description: `Sales Return — ${form.customer} — ${form.ref}`,
-        journal_type: 'sales_return', source_type: 'sales_return', source_ref: form.ref,
-        posted_by: user.full_name, status: 'posted',
-      })  
-
-      const j = jRaw
-
-      const jLines: any[] = [
-        { journal_id: j.id, line_number: 1, account_id: returnsId, description: `Sales return — ${form.customer}`, debit: netReturn, credit: 0 },
-      ]
-      if (vat > 0 && vatId) jLines.push({ journal_id: j.id, line_number: 2, account_id: vatId, description: `VAT reversal — ${form.ref}`, debit: vat, credit: 0 })
-      // Cr Cash/AR — refund issued
-      if (form.refundAccountId) {
-        jLines.push({ journal_id: j.id, line_number: jLines.length + 1, account_id: form.refundAccountId, description: `Refund — ${form.customer}`, debit: 0, credit: total })
-      }
-      // Dr Inventory / Cr COGS — stock restored
-      jLines.push({ journal_id: j.id, line_number: jLines.length + 1, account_id: inventoryId, description: `Stock restored — ${form.ref}`, debit: cogsReversal, credit: 0 })
-      jLines.push({ journal_id: j.id, line_number: jLines.length + 1, account_id: cogsId, description: `COGS reversal — ${form.ref}`, debit: 0, credit: cogsReversal })
-
-      postingBatch.insert('journal_lines', jLines)
-
-      postingBatch.insert('vouchers', {
-        ref: form.ref, type: 'sales_return', posting_date: form.date,
-        description: `Sales Return — ${form.customer}`,
-        total_amount: total, status: 'posted', journal_id: j.id,
-        notes: `${form.reason}${form.originalRef ? ' · Orig: ' + form.originalRef : ''}`,
-        posted_by: user.full_name,
-      })
-
-      // Restore stock
-      const selectedLoc = locations.find(l => l.code === form.locationCode)
-      for (const line of lines) {
-        if (!line.productId) continue
-        const prod = products.find(p => p.id === line.productId)
-        if (!prod) continue
-        postingBatch.move({
-          product_id: line.productId, entry_type: 'return',
-          document_type: 'sales_return', document_ref: form.ref,
-          posting_date: form.date, qty: line.qty, cost_amount: line.costPrice * line.qty,
-          location: selectedLoc || null,
-        })
-      }
-
-      await postingBatch.commit()
-
-      showToast(`${form.ref} posted · Dr Sales Returns / Cr Cash · Stock restored · ${tzs(total)}`)
+      await postSalesReturn({form,lines,total},user.full_name,vatEnabled ? vatRate : 0)
+      showToast(`${form.ref} posted · ${tzs(total)}`)
       setTimeout(() => onNav('vouchers'), 1500)
     } catch (err: any) {
       console.error(err); showToast(err.message || 'Something went wrong', 'error')
@@ -188,7 +131,7 @@ export default function SalesReturn({ onNav }: Props) {
         lines: lines
           .filter(l => l.productId && l.qty > 0)
           .map(l => ({
-            productId: l.productId, name: l.name, qty: l.qty,
+            productId: l.productId, name: l.name, qty: l.qty, replacementId: l.replacementId,
             salePrice: l.salePrice, costPrice: l.costPrice, amount: l.amount,
           })),
         total,
@@ -295,10 +238,15 @@ export default function SalesReturn({ onNav }: Props) {
             {lines.length > 1 && <button onClick={() => setLines(lines.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 16 }}>×</button>}
           </div>
         ))}
+        {form.refundMethod === 'exchange' && lines.map((l,i) => l.productId && <FG key={i} label={`Replacement for ${l.name} × ${l.qty}`}>
+          <select className="form-input" value={l.replacementId || ''} onChange={e=>updateLine(i,'replacementId',e.target.value)}>
+            <option value="">Choose an equal-value replacement</option>
+            {products.filter(p=>p.selling_price===l.salePrice).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+          </select></FG>)}
         <button className="btn btn-ghost btn-sm" onClick={() => setLines([...lines, { productId: '', name: '', qty: 1, salePrice: 0, costPrice: 0, amount: 0 }])}>+ Add item</button>
         {total > 0 && (
           <div style={{ borderTop: '1px solid var(--border)', marginTop: 12, paddingTop: 10, display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 700 }}>
-            <span>Refund Total</span>
+            <span>{form.refundMethod === 'exchange' ? 'Exchange value' : form.refundMethod === 'credit' ? 'Store credit' : 'Refund total'}</span>
             <span style={{ fontFamily: 'var(--mono)', color: 'var(--red)' }}>{tzs(total)}</span>
           </div>
         )}

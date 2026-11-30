@@ -269,7 +269,7 @@ export default function Sidebar({ current, onNav, stockMode }: SidebarProps) {
     else if (INVENTORY_PAGES.includes(current)) openOnly('inventory')
   }, [current])
   
-  const { permissions } = useAuth()
+  const { permissions, user } = useAuth()
 
   // Live count of transfers waiting to be received (in transit), so the
   // destination sees a badge instead of having to hunt for the page.
@@ -320,7 +320,7 @@ export default function Sidebar({ current, onNav, stockMode }: SidebarProps) {
       { label: 'Movements', page: 'stock-movements',           icon: 'M3 3v18h18 M7 14l4-4 4 4 4-6' },
       { label: 'Register',  page: 'stock-transfer-register',  icon: 'M18 20V10 M12 20V4 M6 20v-6' },
     ]
-    const visibleStockNav = STOCK_NAV.filter(it => canAccessPage(it.page, permissions))
+    const visibleStockNav = STOCK_NAV.filter(it => canAccessPage(it.page, permissions, user?.is_super_admin))
 
     return (
       <div style={{
@@ -417,7 +417,7 @@ export default function Sidebar({ current, onNav, stockMode }: SidebarProps) {
   const isHrmActive = HRM_PAGES.includes(current)
   
   // Filter NAV items based on permissions
-  const canAccess = (page: Page) => canAccessPage(page, permissions)
+  const canAccess = (page: Page) => canAccessPage(page, permissions, user?.is_super_admin)
   
   // Filter sub-menu items
   const visibleSalesSub = SALES_SUB.filter(sub => canAccess(sub.page))
@@ -429,7 +429,7 @@ export default function Sidebar({ current, onNav, stockMode }: SidebarProps) {
 
   // Customers waiting for a WhatsApp reply (migration 060). Only users holding
   // the WhatsApp Inbox permission poll; everyone else sees nothing.
-  const waAllowed = canAccessPage('whatsapp-centre', permissions)
+  const waAllowed = canAccessPage('whatsapp-centre', permissions, user?.is_super_admin)
   const waInbox = useWaInbox(waAllowed)
   const waWaiting = waAllowed && waInbox.allowed ? waInbox.items.length : 0
   const visibleVouchersSub = VOUCHERS_SUB.filter(sub => canAccess(sub.page))

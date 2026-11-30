@@ -392,19 +392,43 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
       })
       if (editLines.length > 0) setLines(editLines)
       
-      // Set payment method
-      const pm = voucher.payment_method || 'Cash'
-      // 'pos' is checked before 'crdb' on purpose: the POS tile's own label
-      // and old 'POS Card' drafts both resume on the POS tile (account 1032),
-      // not on the main CRDB tile.
-      const methodId = pm.toLowerCase().includes('pos') ? 'pos' :
-                       pm.toLowerCase().includes('cash') ? 'cash' :
-                       pm.toLowerCase().includes('m-pesa') ? 'mpesa' :
-                       pm.toLowerCase().includes('mixx') ? 'mixx' :
-                       pm.toLowerCase().includes('nmb') ? 'nmb' :
-                       pm.toLowerCase().includes('crdb') ? 'crdb' : 'cash'
-      setSelectedMethod(methodId)
-      
+      setSalespersonId(voucher.salesperson_id || '')
+      setShowDelivery(Number(voucher.delivery_fee) > 0)
+      setTownDelivery(String(voucher.delivery_fee || ''))
+      setUpcountryShipping('')
+      setPaymentRef('')
+      setIsSplit(false)
+      setSplitLines([])
+      if (voucher.status === 'posted') {
+        const { data: ledger, error } = await supabase.from('journal_lines')
+          .select('account_id,debit,description,accounts!inner(code,category)').eq('journal_id', voucher.journal_id)
+          .gt('debit', 0).order('line_number')
+        const tenders: SplitLine[] = []
+        let discount = 0
+        for (const leg of ledger || []) {
+          const account = leg.accounts as unknown as {code:string; category:string}
+          if (account.code === '4040') discount += Number(leg.debit)
+          if (account.category !== 'Cash & Bank') continue
+          const method = PAYMENT_METHODS.find(m => m.accountCode === account.code)
+          if (!method) continue
+          const savedLabel = (leg.description || '').split(' — ')[0]
+          const reference = savedLabel.includes(' · ') ? savedLabel.split(' · ').slice(1).join(' · ') : ''
+          tenders.push({methodId:method.id, accountId:leg.account_id, amount:Number(leg.debit),
+            ref:reference || (voucher.deposit_account_id === leg.account_id ? voucher.payment_ref || '' : '')})
+        }
+        if (error || (!tenders.length && voucher.total_amount > 0) ||
+            Math.abs(tenders.reduce((sum, leg) => sum + leg.amount, 0) - voucher.total_amount) > 0.005) {
+          showToast('Could not match the recorded payments to this sale. Reopen it after checking the journal.', 'error')
+          setIsEditMode(false); setEditVoucherData(null); return
+        }
+        setEditVoucherData({...voucher, postedDiscount: discount})
+        if (tenders.length) {
+          setSelectedMethod(tenders[0].methodId)
+          setPaymentRef(tenders[0].ref)
+          setSplitLines(tenders.slice(1))
+          setIsSplit(tenders.length > 1)
+        }
+      }
       // Set POD status
       setIsPOD(voucher.status === 'draft')
       
@@ -602,14 +626,17 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
     }
     // 'free_item' contributes no cash discount; freebie is added in cashSalePost.
   }
-  const total = subtotal + deliveryTotal - referralDiscount
+  const total = subtotal + deliveryTotal - (isEditMode ? editVoucherData?.postedDiscount || 0 : referralDiscount)
   const crownPoints = Math.round(total / 1000)
 
   // Payment amounts
   const currentMethod = PAYMENT_METHODS.find(m => m.id === selectedMethod)!
   const totalSplitPaid = splitLines.reduce((s, l) => s + l.amount, 0)
   const tenderedNum = parseFloat(tendered) || 0
-  const change = isSplit ? totalSplitPaid - total : tenderedNum - total
+  const primaryDue = Math.max(0, total - (isSplit ? totalSplitPaid : 0))
+  const cashDue = (currentMethod.id === 'cash' ? primaryDue : 0) +
+    (isSplit ? splitLines.filter(line => line.methodId === 'cash').reduce((sum, line) => sum + line.amount, 0) : 0)
+  const change = tenderedNum - cashDue
 
   const margin = lines.reduce((s, l) => {
     const p = dbProducts.find(p => p.id === l.productId)
@@ -673,6 +700,9 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
   }
 
   const post = async () => {
+    if (!isPOD && cashDue > 0 && tendered && change < 0) {
+      showToast('Cash received is below the cash portion of this sale.', 'error'); return
+    }
     // Referral safety guard. If the cashier typed a code but it was rejected
     // (red error chip showing, no preview), don't silently swallow it. Make
     // them explicitly confirm they want to post without any referral
@@ -1496,17 +1526,18 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                         )
                       })}
 
-                      {/* Cash tendered / quick amounts */}
+                      {isSplit && <p>{currentMethod.label} · {tzs(primaryDue)}</p>}
+                      {cashDue > 0 && <>
                       <div style={{ marginBottom: 8 }}>
                         <div style={{ fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)', marginBottom: 6 }}>
                           {isSplit ? 'AMOUNT TENDERED FOR CASH PORTION' : currentMethod.id === 'cash' ? 'AMOUNT TENDERED (for change calculation)' : 'TOTAL TO COLLECT'}
                         </div>
                         <div style={{ position: 'relative' }}>
                           <input type="number" className="form-input" style={{ fontFamily: 'var(--mono)', fontSize: 16, fontWeight: 700, paddingRight: 80 }}
-                            placeholder={tzs(total)} value={tendered}
+                            placeholder={tzs(cashDue)} value={tendered}
                             onChange={e => setTendered(e.target.value)} />
                           <div style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', fontSize: 11, color: 'var(--text3)', fontFamily: 'var(--mono)' }}>
-                            {total > 0 && !tendered ? tzs(total) : ''}
+                            {!tendered ? tzs(cashDue) : ''}
                           </div>
                         </div>
                       </div>
@@ -1516,17 +1547,18 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                         {[50000, 100000, 200000].map(amt => (
                           <button key={amt} className="btn btn-ghost btn-sm" style={{ flex: 1, justifyContent: 'center', fontFamily: 'var(--mono)' }} onClick={() => setTendered(amt.toString())}>{(amt/1000).toFixed(0)}K</button>
                         ))}
-                        <button className="btn btn-ghost btn-sm" style={{ flex: 1, justifyContent: 'center', fontWeight: 700 }} onClick={() => setTendered(total.toString())}>Exact</button>
+                        <button className="btn btn-ghost btn-sm" style={{ flex: 1, justifyContent: 'center', fontWeight: 700 }} onClick={() => setTendered(cashDue.toString())}>Exact</button>
                       </div>
 
                       {/* Change */}
                       {tendered && (
                         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: change >= 0 ? 'var(--green-dim)' : 'var(--red-dim)', border: `1px solid ${change >= 0 ? 'rgba(0,229,160,.2)' : 'rgba(255,71,87,.2)'}`, borderRadius: 'var(--r)', marginBottom: 8 }}>
-                          <span style={{ fontSize: 13, color: 'var(--text3)' }}>Change</span>
-                          <span style={{ fontFamily: 'var(--mono)', fontWeight: 700, fontSize: 15, color: change >= 0 ? 'var(--green)' : 'var(--red)' }}>{tzs(Math.max(0, change))}</span>
+                          <span style={{ fontSize: 13, color: 'var(--text3)' }}>{change >= 0 ? 'Change' : 'Cash still due'}</span>
+                          <span style={{ fontFamily: 'var(--mono)', fontWeight: 700, fontSize: 15, color: change >= 0 ? 'var(--green)' : 'var(--red)' }}>{tzs(Math.abs(change))}</span>
                         </div>
                       )}
 
+                      </>}
                       {/* Split payment button */}
                       <button className="btn btn-ghost btn-sm" style={{ width: '100%', justifyContent: 'center' }} onClick={addSplitLine}>+ Split Payment (customer pays with 2+ methods)</button>
                     </>

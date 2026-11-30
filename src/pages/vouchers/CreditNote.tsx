@@ -1,3 +1,4 @@
+import { creditRefund } from '../../lib/creditRefund'
 import { StockVoucher } from '../../lib/stockVoucher'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
@@ -353,7 +354,6 @@ export default function CreditNote({ onNav }: Props) {
     // original cash/bank account(s) instead of AR. Used to suppress the AR
     // customer ledger entry below (we never debited AR, so we mustn't
     // credit it back) and to tailor the success toast.
-    let creditLegPosted = false
 
     try {
       // Fetch required accounts
@@ -385,72 +385,10 @@ export default function CreditNote({ onNav }: Props) {
       // Dr Revenue (4010) — sales reduction
       jLines.push({ journal_id: j.id, line_number: ln++, account_id: revenueId, description: `Revenue reduced — ${form.reason}`, debit: amount, credit: 0 })
 
-      // ── Counter-leg: reverse where the money actually went ───────────
-      // For a sales invoice (credit sale), the original posting hit AR, so
-      // we credit AR to reduce the customer's outstanding balance.
-      //
-      // For a cash sale that was auto-receipted, the original posting hit
-      // cash/bank/M-Pesa accounts (NOT AR). Crediting AR here would leave
-      // the bank untouched and create a phantom AR debit on the customer.
-      // Instead, look up the original journal's cash/bank debit lines and
-      // CREDIT those same accounts proportionally to the credit-note amount.
-      // This is what mirrors a real-world refund: the money leaves the bank
-      // it landed in, and the bank's ledger explains why.
-      if (original && original.type === 'cash_sale' && original.journal_id) {
-        // Fetch the original journal's lines. We want only the bank/cash
-        // legs (accounts in the Cash & Bank category) — the debits that
-        // represent money received. The revenue/COGS/inventory legs are
-        // already handled above.
-        const { data: origLines } = await supabase
-          .from('journal_lines')
-          .select('account_id, debit, credit, description, accounts!inner(id, code, name, category)')
-          .eq('journal_id', original.journal_id)
-
-        // Filter for the bank/cash debit legs of the original sale.
-        const cashBankDebits = (origLines || []).filter((l: any) =>
-          (l.accounts?.category === 'Cash & Bank') && (l.debit || 0) > 0
-        )
-
-        if (cashBankDebits.length > 0) {
-          // Sum of original cash/bank debits = original cash received.
-          // We refund `amount` from this pool, distributing the reversal
-          // proportionally across the same accounts the money landed in.
-          // (Handles split payments: if cash sale was 60% cash + 40% MPesa,
-          // a full credit note reverses 60/40 the same way.)
-          const totalOrigCash = cashBankDebits.reduce((s: number, l: any) => s + (l.debit || 0), 0)
-          if (totalOrigCash > 0) {
-            // Build a per-account share. Round to whole TZS and absorb any
-            // 1-shilling rounding error into the first leg so the journal
-            // stays perfectly balanced.
-            let allocated = 0
-            cashBankDebits.forEach((l: any, idx: number) => {
-              const share = idx === cashBankDebits.length - 1
-                ? amount - allocated
-                : Math.round((l.debit / totalOrigCash) * amount)
-              allocated += share
-              const acctName = l.accounts?.name || l.accounts?.code || 'Cash/Bank'
-              jLines.push({
-                journal_id: j.id,
-                line_number: ln++,
-                account_id: l.account_id,
-                // Verbose description so the bank ledger explicitly states
-                // WHY money left the account: a credit note reversing an
-                // auto-receipted cash sale.
-                description: `Refund of cash sale ${original.ref} — Credit Note ${form.ref} — ${customerName} · ${acctName}`,
-                debit: 0,
-                credit: share,
-              })
-            })
-            creditLegPosted = true
-          }
-        }
-      }
-
-      if (!creditLegPosted) {
-        // Default: sales invoice (or cash sale with no cash/bank legs found,
-        // e.g. legacy data). Reduce AR — same behaviour as before.
-        jLines.push({ journal_id: j.id, line_number: ln++, account_id: arId, description: `AR reduced — ${customerName} — ${form.ref}`, debit: 0, credit: amount })
-      }
+      const refund = await creditRefund(original?.ref,customerId,amount,arId)
+      const creditLegPosted = refund.cash
+      for (const l of refund.legs) jLines.push({journal_id:j.id,line_number:ln++,...l,debit:0,
+        description:refund.cash ? `Refund of ${original?.ref}` : `AR credit — ${customerName}`})
 
       // If goods returned and we have inventory accounts: Dr Inventory / Cr COGS
       if (hasInventory && cogsId && inventoryId && (form.reason === 'Goods returned' || form.reason === 'Damaged goods received back')) {

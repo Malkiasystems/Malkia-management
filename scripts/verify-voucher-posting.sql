@@ -6,12 +6,12 @@ set local statement_timeout='18s';
 select set_config('request.jwt.claims', jsonb_build_object('sub',gen_random_uuid(),'role','authenticated',
   'email','rollback-voucher-test@example.invalid')::text,true);
 insert into public.users(id,email,full_name,is_active,permissions)
-values(auth.uid(),'rollback-voucher-test@example.invalid','Rollback voucher test',true,array['inventory.accept_transfer']);
+values(auth.uid(),'rollback-voucher-test@example.invalid','Rollback voucher test',true,array['inventory.accept_transfer','sales.create']);
 set local role authenticated;
 do $test$
 declare
   prod products%rowtype; shop stock_locations%rowtype; depot stock_locations%rowtype;
-  retail vouchers%rowtype; wholesale vouchers%rowtype; till uuid; start_qty numeric; depot_qty numeric;
+  retail vouchers%rowtype; wholesale vouchers%rowtype; bank uuid; till uuid; start_qty numeric; depot_qty numeric;
   cs jsonb; si jsonb; items jsonb; r jsonb; again jsonb; tx jsonb; too_many int;
   k uuid:=gen_random_uuid(); transfer_ref text:='QA-STP-'||k; inv_ref text:='SI-QA-'||left(k::text,8);
 begin
@@ -47,12 +47,23 @@ begin
   exception when foreign_key_violation then null; end;
   if (select qty_on_hand from product_locations where product_id=prod.id and location_id=shop.id)<>start_qty
     or exists(select 1 from vouchers where posting_request_id=k) then raise exception 'Late failure left effects'; end if;
+  select id into strict bank from accounts where code='1022' and is_active;
+  cs:=cs||jsonb_build_object('payment_label','Cash + NMB','payment_split','{"Cash":5,"NMB":10}'::jsonb,
+    'payments',jsonb_build_array(jsonb_build_object('account_id',till,'amount',5,'label','Cash'),jsonb_build_object('account_id',bank,'amount',10,'label','NMB')));
+  begin
+    perform post_cash_sale(cs||jsonb_build_object('payments',jsonb_build_array(jsonb_build_object('account_id',till,'amount',14))));
+    raise exception 'Accepted a short tender';
+  exception when others then if sqlerrm not ilike '%payment%' then raise; end if; end;
   r:=post_cash_sale(cs); again:=post_cash_sale(cs);
   if again->>'ref'<>r->>'ref' or again->>'replayed' is distinct from 'true' then raise exception 'Cash replay failed'; end if;
   if (select sum(qty) from item_ledger_entries where document_ref=r->>'ref' and product_id=prod.id) is distinct from -1::numeric
      or (select sum(l.debit-l.credit) from vouchers v join journal_lines l on l.journal_id=v.journal_id where v.ref=r->>'ref') is distinct from 0::numeric
      then raise exception 'Cash movement or journal mismatch'; end if;
 
+  if not exists(select from vouchers v join journal_lines l on l.journal_id=v.journal_id
+     where v.ref=r->>'ref' and v.payment_split='{"Cash":5,"NMB":10}'::jsonb and l.account_id=till and l.debit=5)
+    or not exists(select from vouchers v join journal_lines l on l.journal_id=v.journal_id where v.ref=r->>'ref' and l.account_id=bank and l.debit=10)
+    then raise exception 'Split payment allocation mismatch'; end if;
   si:=jsonb_build_object('request_id',gen_random_uuid(),'ref',inv_ref,'date',current_date,'customer_id',wholesale.customer_id,
     'salesperson_id',wholesale.salesperson_id,'location_code',depot.code,'posted_by','Rollback voucher test','subtotal',22500,
     'paid_now',10000,'paid_deposit_account_id',till,'pay_method','cash','lines',jsonb_build_array(

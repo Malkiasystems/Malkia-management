@@ -8,6 +8,7 @@ export interface User {
   initials: string
   phone?: string
   is_active: boolean
+  is_super_admin?: boolean
   is_approver: boolean
   is_away: boolean
   avatar_url?: string
@@ -134,6 +135,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         phone: userData.phone,
         is_active: userData.is_active,
         is_approver: userData.is_approver,
+        is_super_admin: userData.is_super_admin === true,
         mfa_enabled: userData.mfa_enabled ?? false,
         is_away: userData.is_away,
         avatar_url: userData.avatar_url,
@@ -329,6 +331,16 @@ export const PAGE_PERMISSIONS: Record<string, string[]> = {
   'opening-loans': ['loans.manage'],
   'settings': ['settings.view'],
   'sales': ['sales.view'],
+  'proforma': ['sales.create'],
+  'proformas-list': ['sales.view'],
+  'quotation': ['sales.create'],
+  'internal-use': ['inventory.adjust'],
+  'internal-use-report': ['inventory.view'],
+  'stock-levels': ['inventory.view'],
+  'customer-statement': ['accounting.view'],
+  'ar-followup': ['accounting.view'],
+  'ar-reminders': ['accounting.view'],
+  'new-expense': ['accounting.create'],
   'cash-sale': ['sales.create'],
   'day-close': ['sales.create'],
   'sales-invoice': ['sales.create'],
@@ -471,10 +483,13 @@ export const PAGE_PERMISSIONS: Record<string, string[]> = {
   'hrm-settings': ['hrm.confidential'],
 }
 
-export function canAccessPage(page: string, permissions: string[]): boolean {
+export function canAccessPage(page: string, permissions: string[], administrator = false): boolean {
   const requiredPerms = PAGE_PERMISSIONS[page]
   if (page === 'hrm' || page.startsWith('hrm-') || page === 'attendance-checkin' || page === 'attendance-kiosk') {
     return requiredPerms?.some(p => permissions.includes(p)) ?? false
+  }
+  if (requiredPerms?.some(key => /^(accounting|sales|inventory|reports|loans)\./.test(key))) {
+    return administrator || requiredPerms.some(key => permissions.includes(key))
   }
   if (permissions.length >= 40) return true
   if (!requiredPerms) return true

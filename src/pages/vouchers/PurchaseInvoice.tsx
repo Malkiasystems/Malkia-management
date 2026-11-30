@@ -89,6 +89,7 @@ export default function PurchaseInvoice({ onNav }: Props) {
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => { setToast(msg); setToastType(type) }
 
   const post = async () => {
+    if (!form.supplierRef.trim() || !form.grnRef.trim()) { showToast('Enter the supplier invoice number and the posted GRN reference.', 'error'); return }
     if (!form.supplier) { showToast('Please select a supplier', 'error'); return }
     if (lines.every(l => !l.productId && !l.desc)) { showToast('Please add at least one line', 'error'); return }
     if (total <= 0) { showToast('Total amount must be greater than zero', 'error'); return }
@@ -97,7 +98,7 @@ export default function PurchaseInvoice({ onNav }: Props) {
     try {
       const { data, error } = await supabase.rpc('post_trade_voucher', { p: {
         kind: 'purchase_invoice', request_id: requestKey.current, date: form.date, due_date: form.dueDate,
-        party_id: form.supplier, amount: total, po_ref: form.poRef,
+        party_id: form.supplier, amount: total, po_ref: form.poRef, supplier_ref: form.supplierRef.trim(), grn_ref: form.grnRef.trim(),
         notes: [form.supplierRef && `Supplier ref ${form.supplierRef}`, form.grnRef && `GRN ${form.grnRef}`, form.notes].filter(Boolean).join(' · '),
         lines: lines.filter(l => l.productId || l.desc || l.amount).map(l => ({
           product_id: l.productId || null, description: l.desc, qty: l.qty, cost: l.unitCost,
@@ -138,7 +139,7 @@ export default function PurchaseInvoice({ onNav }: Props) {
             </div>
             <div className="form-row">
               <FG label="Related PO Ref"><input className="form-input" placeholder="PO-0001" value={form.poRef} onChange={e => set('poRef', e.target.value)} /></FG>
-              <FG label="Related GRN Ref"><input className="form-input" placeholder="GRN-0001" value={form.grnRef} onChange={e => set('grnRef', e.target.value)} /></FG>
+              <FG label="Posted GRN reference" req><input className="form-input" placeholder="GRN-0001" value={form.grnRef} onChange={e => set('grnRef', e.target.value)} /></FG>
             </div>
           </div>
           <div>
@@ -149,7 +150,7 @@ export default function PurchaseInvoice({ onNav }: Props) {
                 {suppliers.map(s => <option key={s.id} value={s.id}>{s.name} — Balance: TZS {(s.balance_tzs || 0).toLocaleString()}</option>)}
               </select>
             </FG>
-            <FG label="Supplier Invoice Reference">
+            <FG label="Supplier Invoice Reference" req>
               <input className="form-input" placeholder="Supplier's own invoice number" value={form.supplierRef} onChange={e => set('supplierRef', e.target.value)} />
             </FG>
             <FG label="Notes">
