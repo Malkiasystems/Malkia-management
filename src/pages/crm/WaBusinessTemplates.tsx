@@ -75,6 +75,29 @@ const PRESET_NOTE: Record<string, string> = {
 }
 const EMPTY = { slot: '', name: '', category: 'MARKETING', body: '', attach: '', samples: {} as Record<string, string>, buttons: [] as { title: string; id: string }[] }
 
+const WHOLESALE_PRESETS: { label: string; draft: typeof EMPTY }[] = [
+  {
+    label: 'Wholesale restock',
+    draft: {
+      ...EMPTY,
+      name: 'malkia_wholesale_restock_sw',
+      attach: 'image',
+      body: '*Imerudi Malkia! 🎉*\n\nHabari {{1}}, mzigo mpya wa *{{2}}* umefika. Oda za jumla zimefunguliwa!\n\nUngependa tukuandalie ngapi? Tujibu na idadi unayohitaji.',
+      samples: { '1': 'Asha Pharmacy', '2': 'Seti ya chupa za maziwa' },
+    },
+  },
+  {
+    label: 'Wholesale new product',
+    draft: {
+      ...EMPTY,
+      name: 'malkia_wholesale_new_product_sw',
+      attach: 'image',
+      body: '*Mpya kwa rafu yako ✨*\n\nHabari {{1}}, tunakuletea *{{2}}*, bidhaa mpya inayopatikana Malkia kwa oda za jumla.\n\nKinachoifanya ivutie dukani? {{3}}\n\nTujibu *BEI* tukutumie bei ya jumla na idadi ya bidhaa kwa kila katoni.',
+      samples: { '1': 'Asha Pharmacy', '2': 'Seti ya chupa za maziwa', '3': 'Seti hii ina chupa mbili za ukubwa tofauti.' },
+    },
+  },
+]
+
 const blanksIn = (body: string) => Array.from(new Set(Array.from(body.matchAll(/\{\{\s*(\d+)\s*\}\}/g)).map(m => Number(m[1])))).sort((a, b) => a - b)
 const fillPreview = (body: string, samples: Record<string, string>) => body.replace(/\{\{\s*(\d+)\s*\}\}/g, (_m, n) => samples[n] || `{{${n}}}`)
 
@@ -129,7 +152,16 @@ export default function WaBusinessTemplates() {
   }
 
   const blanks = useMemo(() => (draft ? blanksIn(draft.body) : []), [draft])
-  const missingPresets = Object.keys(PRESETS).filter(slot => !rows.some(r => r.slot === slot))
+  const missingPresets = [
+    ...WHOLESALE_PRESETS.filter(({ draft }) => !rows.some(r => r.name === draft.name)).map(({ label, draft }) => ({
+      key: draft.name, label, note: 'Marketing template with a product photo.', button: 'Review template',
+      open: () => draft,
+    })),
+    ...Object.keys(PRESETS).filter(slot => !rows.some(r => r.slot === slot)).map(slot => ({
+      key: slot, label: SLOT_LABEL[slot], note: PRESET_NOTE[slot], button: 'Start from the agreed wording',
+      open: () => clonePreset(slot),
+    })),
+  ]
   const isPdfSlot = !!draft && PDF_SLOTS.includes(draft.slot)
   // A template with no fixed use can also carry a PDF (a guide, a weekly lesson). The file is chosen when it is sent.
   const ownPdf = !!draft && !draft.slot && draft.attach === 'pdf'
@@ -209,12 +241,12 @@ export default function WaBusinessTemplates() {
         </div>
       )}
 
-      {canCreate && !draft && !loading && missingPresets.map(slot => (
-        <div key={slot} style={{ ...card, borderColor: '#E8B93E', background: '#FFF6DA', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+      {canCreate && !draft && !loading && missingPresets.map(preset => (
+        <div key={preset.key} style={{ ...card, borderColor: '#E8B93E', background: '#FFF6DA', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ fontSize: 13, color: '#5F4500', flex: 1, minWidth: 260 }}>
-            <b>{SLOT_LABEL[slot]}.</b> {PRESET_NOTE[slot]}
+            <b>{preset.label}.</b> {preset.note}
           </div>
-          <button onClick={() => { setDraft(clonePreset(slot)); setProblems([]); setNotice('') }} style={primary}>Start from the agreed wording</button>
+          <button onClick={() => { setDraft(preset.open()); setProblems([]); setNotice('') }} style={primary}>{preset.button}</button>
         </div>
       ))}
 
