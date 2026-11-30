@@ -1,11 +1,8 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
-import { nextRef, insertJournalWithRetry } from '../../lib/refs'
-import { tzs, getPostedBy } from '../../lib/utils'
+import { tzs } from '../../lib/utils'
 import { checkReference, learnRefShape } from '../../lib/refGuard'
 import {
-  postCustomerReceiptLedger,
-  buildCustomerReceiptJournalLines,
   type Debtor,
   type OpenInvoice,
 } from '../../components/CustomerPaymentFlow'
@@ -111,7 +108,7 @@ function deriveMethod(code: string, name: string): { value: string; label: strin
   return { value: 'cash', label: 'Cash' }
 }
 
-const newRowId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+const newRowId = () => crypto.randomUUID()
 
 const emptyRow = (depositAccountId = ''): BatchRow => ({
   id: newRowId(),
@@ -335,8 +332,6 @@ export default function CustomerReceiptBatchInner({
       try {
         const cust = r.customer!
         const amount = parseFloat(r.amount) || 0
-        const custName = cust.company || cust.name
-        const ref = await nextRef('cash_receipt')
 
         // Resolve this row's deposit account + derive method label.
         const rowAcc = cashAccounts.find(a => a.id === r.depositAccountId)
@@ -360,48 +355,14 @@ export default function CustomerReceiptBatchInner({
           if (g.verdict === 'warn') throw new Error(`NEEDS REVIEW: ${g.reasons[0]} Post this one from the single-receipt screen if it is genuine.`)
         }
 
-        const { data: journalRaw, error: jErr } = await insertJournalWithRetry({
-          ref: 'JV-' + ref, posting_date: postingDate,
-          description: `Customer Receipt — ${custName} — ${ref} (batch)`,
-          journal_type: 'cash_receipt', source_type: 'cash_receipt',
-          source_ref: ref, posted_by: getPostedBy(), status: 'posted',
-        })
-        if (jErr || !journalRaw) throw new Error(jErr?.message || 'Journal insert failed')
-
-        const lines = buildCustomerReceiptJournalLines({
-          depositAccountId: r.depositAccountId, arAccountId, amount, customerName: custName, narration: r.narration,
-        }).map(l => ({ ...l, journal_id: journalRaw.id }))
-
-        const { error: jlErr } = await supabase.from('journal_lines').insert(lines)
-        if (jlErr) throw new Error('Journal lines: ' + jlErr.message)
-
-        await Promise.all(lines.map(l =>
-          supabase.rpc('update_account_balance', {
-            p_account_id: l.account_id, p_debit: l.debit, p_credit: l.credit,
-          })
-        ))
-
-        const ledgerResult = await postCustomerReceiptLedger({
-          customerId: cust.id, voucherRef: ref, postingDate, amount,
-          allocations: r.openInvoices, journalId: journalRaw.id, narration: r.narration,
-          paymentRef: r.transactionId.trim(),
-        })
-        if (!ledgerResult.success) throw new Error(ledgerResult.error || 'Ledger update failed')
-
-        await supabase.from('vouchers').insert({
-          ref, type: 'cash_receipt', posting_date: postingDate,
-          description: `Customer Receipt — ${custName} (batch)`,
-          total_amount: amount, status: 'posted', journal_id: journalRaw.id,
-          payment_method: method.value,
-          // The reference used to be stuffed into this notes string, and only
-          // when narration was empty, so any row with a narration lost it.
-          // It now has its own column (migration 027) and notes goes back to
-          // being just notes.
-          notes: r.narration || 'Batch receipt',
-          payment_ref: r.transactionId.trim() || null,
-          deposit_account_id: r.depositAccountId || null,  // ref guard
-          posted_by: getPostedBy(), customer_id: cust.id,
-        })
+        const { data, error } = await supabase.rpc('post_trade_voucher', { p: {
+          kind: 'cash_receipt', request_id: r.id, date: postingDate, party_id: cust.id,
+          amount, cash_id: r.depositAccountId, method: method.value, notes: r.narration,
+          payment_ref: r.transactionId.trim(),
+          allocations: r.openInvoices.filter(i => i.allocation > 0).map(i => ({ id: i.id, amount: i.allocation })),
+        } })
+        if (error) throw error
+        const ref = data.ref
         if (r.transactionId.trim() && method.value !== 'cash') {
           learnRefShape(r.depositAccountId, r.transactionId.trim())
         }

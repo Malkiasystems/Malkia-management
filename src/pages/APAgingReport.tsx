@@ -1,8 +1,10 @@
+import TradeReconciliation from '../components/TradeReconciliation'
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { tzs, localIso } from '../lib/utils'
 
 interface APEntry {
+  id: string; document_type: string
   supplier_id: string; supplier_name: string
   document_ref: string; posting_date: string; due_date: string
   amount: number; remaining_amount: number; days_overdue: number; bucket: string
@@ -16,12 +18,13 @@ const Ic = ({ n, s = 14, c = 'currentColor' }: { n: string; s?: number; c?: stri
   return <svg {...p}><circle cx="12" cy="12" r="10"/></svg>
 }
 
-const BUCKETS = ['Current', '1-30 Days', '31-60 Days', '61-90 Days', '90+ Days']
-const BUCKET_COLORS = ['var(--green)', 'var(--yellow)', 'var(--accent)', 'var(--red)', '#8b0000']
+const BUCKETS = ['Current', '1-30 Days', '31-60 Days', '61-90 Days', '90+ Days', 'Credits on account']
+const BUCKET_COLORS = ['var(--green)', 'var(--yellow)', 'var(--accent)', 'var(--red)', '#8b0000', '#28645d']
 const getBucket = (days: number) => days <= 0 ? 'Current' : days <= 30 ? '1-30 Days' : days <= 60 ? '31-60 Days' : days <= 90 ? '61-90 Days' : '90+ Days'
 
 export default function APAgingReport() {
   const [entries, setEntries] = useState<APEntry[]>([])
+  const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(true)
   const [showExport, setShowExport] = useState(false)
   const [asAt] = useState(localIso(new Date()))
@@ -30,18 +33,28 @@ export default function APAgingReport() {
 
   const load = async () => {
     setLoading(true)
-    const { data } = await supabase.from('vendor_ledger_entries')
-      .select(`supplier_id, document_ref, posting_date, due_date, amount, remaining_amount, is_open, suppliers(name)`)
-      .eq('is_open', true).gt('remaining_amount', 0).order('posting_date', { ascending: true })
-    if (data) {
-      const today = new Date()
-      const parsed: APEntry[] = data.map((e: any) => {
-        const due = e.due_date ? new Date(e.due_date) : new Date(e.posting_date)
-        const days = Math.floor((today.getTime() - due.getTime()) / 86400000)
-        return { supplier_id: e.supplier_id, supplier_name: e.suppliers?.name || 'Unknown', document_ref: e.document_ref, posting_date: e.posting_date, due_date: e.due_date || e.posting_date, amount: e.amount, remaining_amount: e.remaining_amount, days_overdue: days, bucket: getBucket(days) }
-      })
-      setEntries(parsed)
+    setLoadError('')
+    const data = []
+    for (let offset = 0; ; offset += 500) {
+      const { data: page, error } = await supabase.from('vendor_ledger_entries')
+        .select(`id, document_type, supplier_id, document_ref, posting_date, due_date, amount:amount_tzs, remaining_amount, is_open, suppliers(name)`)
+        .eq('is_open', true).neq('remaining_amount', 0).order('posting_date', { ascending: true })
+        .order('id').range(offset, offset + 499)
+      if (error) {
+        setLoadError(error.message)
+        setLoading(false)
+        return
+      }
+      data.push(...(page || []))
+      if (!page || page.length < 500) break
     }
+    const today = new Date()
+    const parsed: APEntry[] = data.map((e: any) => {
+      const due = e.due_date ? new Date(e.due_date) : new Date(e.posting_date)
+      const days = Math.floor((today.getTime() - due.getTime()) / 86400000)
+      return { id: e.id, document_type: e.document_type, supplier_id: e.supplier_id, supplier_name: e.suppliers?.name || 'Unknown', document_ref: e.document_ref, posting_date: e.posting_date, due_date: e.due_date || e.posting_date, amount: e.amount, remaining_amount: e.remaining_amount, days_overdue: days, bucket: e.remaining_amount < 0 ? 'Credits on account' : getBucket(days) }
+    })
+    setEntries(parsed)
     setLoading(false)
   }
 
@@ -60,12 +73,16 @@ export default function APAgingReport() {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download=`AP_Aging_${asAt}.csv`; a.click()
   }
 
+  if (loadError) return <div role="alert" className="card" style={{padding:20}}>
+    Unable to load the aging report. {loadError} <button className="btn btn-ghost" onClick={load}>Retry</button>
+  </div>
+
   return (
     <div className="page">
       <div className="page-header">
         <div>
           <div className="page-title">AP Aging Report</div>
-          <div className="page-sub">What you owe suppliers · {entries.length} open bills · <span className="sync-dot"></span> Live</div>
+          <div className="page-sub">What you owe suppliers · {entries.length} open items · <span className="sync-dot"></span> Live</div>
         </div>
         <div className="page-actions">
           <button className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={load}><Ic n="refresh" /> Refresh</button>
@@ -80,12 +97,16 @@ export default function APAgingReport() {
         </div>
       </div>
 
-      <div style={{ display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:12,marginBottom:20 }}>
+      <TradeReconciliation side="AP" reload={load} items={entries.map(e => ({
+        id: e.id, party: e.supplier_id, name: e.supplier_name, ref: e.document_ref,
+        type: e.document_type, remaining: e.remaining_amount,
+      }))} />
+      <div style={{ display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(110px,1fr))',gap:12,marginBottom:20 }}>
         {BUCKETS.map((b,i) => (
           <div key={b} style={{ background:'var(--surface)',border:`1px solid ${BUCKET_COLORS[i]}40`,borderTop:`3px solid ${BUCKET_COLORS[i]}`,borderRadius:10,padding:'12px 14px' }}>
             <div style={{ fontSize:10,fontFamily:'var(--mono)',color:'var(--text3)',textTransform:'uppercase',marginBottom:6 }}>{b}</div>
             <div style={{ fontFamily:'var(--mono)',fontSize:16,fontWeight:700,color:BUCKET_COLORS[i] }}>{tzs(byBucket[b]||0)}</div>
-            <div style={{ fontSize:10,color:'var(--text3)',marginTop:4 }}>{entries.filter(e=>e.bucket===b).length} bills</div>
+            <div style={{ fontSize:10,color:'var(--text3)',marginTop:4 }}>{entries.filter(e=>e.bucket===b).length} items</div>
           </div>
         ))}
       </div>

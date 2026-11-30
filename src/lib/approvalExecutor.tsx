@@ -644,6 +644,20 @@ async function executeCashPayment(c: ExecuteContext): Promise<ExecutorResult> {
     return { success: false, error: 'Cash account id missing in payload' }
   }
 
+  const { data: pending, error: lookupError } = await supabase.from('vouchers')
+    .select('supplier_id,branch,payment_ref,payment_method').eq('id',c.referenceId).single()
+  if (lookupError) return { success: false, error: lookupError.message }
+  // Older requests identify the payee on the voucher and the debit account on the approved line.
+  if (pending.supplier_id && p.lines.length === 1) {
+    const { error } = await supabase.rpc('post_trade_voucher', { p: {
+      kind: 'cash_payment', request_id: c.requestId, pending_id: c.referenceId, party_id: pending.supplier_id,
+      date: p.form.date, amount: p.total, cash_id: p.cashAccountId, method: pending.payment_method,
+      payment_ref: pending.payment_ref, notes: p.form.notes, branch: pending.branch, bill_choice: c.payload.billChoice || 'fifo',
+      payee_type: c.payload.payeeType || 'vendor', debit_id: p.lines[0].accountId,
+    } })
+    return error ? { success: false, error: error.message } : { success: true, voucherId: c.referenceId }
+  }
+
   const { data: journal, error: jErr } = await insertJournalWithRetry({
     ref: 'JV-' + p.form.ref,
     posting_date: p.form.date,

@@ -10,7 +10,7 @@ import { useAuth } from '../../lib/useAuth'
 import { checkReference, learnRefShape, recordRefGuardOverride } from '../../lib/refGuard'
 import type { Page } from '../../lib/types'
 import {
-  CustomerPaymentFlow, postCustomerReceiptLedger, buildCustomerReceiptJournalLines,
+  CustomerPaymentFlow,
   type Debtor, type OpenInvoice,
 } from '../../components/CustomerPaymentFlow'
 import CustomerReceiptBatchInner from './CustomerReceiptBatchInner'
@@ -233,8 +233,10 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
 
   // Reset the form after a successful post. Keeps the user on the same page
   // with a clean slate — no page reload, no scroll jump, no lost toast.
+  const receiptKey = useRef(crypto.randomUUID())
   const resetFormAfterPost = async () => {
     const newRef = await nextRef('cash_receipt')
+    receiptKey.current = crypto.randomUUID()
     setReceiptType('customer')
     setForm(f => ({
       ...f,
@@ -296,6 +298,7 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
     // cashier decide. The DB trigger enforces all of this again at
     // insert, so this pre-check exists to explain, not to be the wall.
     let refGuardOverridden = false
+    let overrideAudit: Record<string, string | undefined> | undefined
     if (form.transactionId.trim() && form.method !== 'cash') {
       const g = await checkReference({
         depositAccountId: form.depositAccountId,
@@ -307,7 +310,8 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
         if (g.overridable && isSuperAdmin()) {
           const reason = window.prompt(`${g.reasons[0]}\n\nPost anyway? Type the override reason (this is audited), or Cancel to stop:`)
           if (!reason || !reason.trim()) { showToast(g.reasons[0], 'error'); return }
-          await recordRefGuardOverride({
+          overrideAudit = { reason: reason.trim(), matched_ref: g.match?.voucherRef, matched_payment_ref: g.match?.paymentRef }
+          if (receiptType !== 'customer') await recordRefGuardOverride({
             voucherRef: form.ref, paymentRef: form.transactionId.trim(),
             depositAccountId: form.depositAccountId, match: g.match,
             reason: reason.trim(), overriddenBy: getPostedBy(),
@@ -345,7 +349,7 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
         const ok = window.confirm(`This receipt is TZS ${fmt(paymentState.unallocatedCredit)} more than ${nm} currently owes.\n\nThe extra will sit as a credit on their account (they will show as in credit). Post anyway?`)
         if (!ok) return
       }
-      await postCustomerReceipt(amount, refGuardOverridden)
+      await postCustomerReceipt(amount, overrideAudit)
     } else {
       if (!form.otherReceivedFrom.trim()) { showToast('Enter who paid', 'error'); return }
       if (!form.otherIncomeAccountId) { showToast('Select income / credit account', 'error'); return }
@@ -353,63 +357,19 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
     }
   }
 
-  const postCustomerReceipt = async (amount: number, refGuardOverridden = false) => {
+  const postCustomerReceipt = async (amount: number, overrideAudit?: Record<string, string | undefined>) => {
     if (!paymentState.selectedCustomer || !arAccount) return
     setPosting(true)
     const cust = paymentState.selectedCustomer
-    const custName = cust.company || cust.name
 
     try {
-      const { data: journalRaw, error: jErr } = await insertJournalWithRetry({
-        ref: 'JV-' + form.ref, posting_date: form.date,
-        description: `Customer Receipt — ${custName} — ${form.ref}`,
-        journal_type: 'cash_receipt', source_type: 'cash_receipt',
-        source_ref: form.ref, posted_by: getPostedBy(), status: 'posted',
-      })
-      if (jErr || !journalRaw) throw new Error(jErr?.message || 'Journal insert failed')
-      const journal = journalRaw
-
-      const lines = buildCustomerReceiptJournalLines({
-        depositAccountId: form.depositAccountId,
-        arAccountId: arAccount.id,
-        amount, customerName: custName, narration: form.narration,
-      }).map(l => ({ ...l, journal_id: journal.id }))
-
-      const { error: jlErr } = await supabase.from('journal_lines').insert(lines)
-      if (jlErr) throw new Error('Journal lines: ' + jlErr.message)
-
-      await Promise.all(lines.map(l =>
-        supabase.rpc('update_account_balance', {
-          p_account_id: l.account_id, p_debit: l.debit, p_credit: l.credit,
-        })
-      ))
-
-      const ledgerResult = await postCustomerReceiptLedger({
-        customerId: cust.id, voucherRef: form.ref, postingDate: form.date,
-        amount, allocations: paymentState.allocations, journalId: journal.id,
-        narration: form.narration, paymentRef: form.transactionId.trim(),
-      })
-      if (!ledgerResult.success) {
-        console.error('[receipt] ledger posting failed:', ledgerResult.error)
-        showToast('Journal posted but ledger update failed: ' + ledgerResult.error, 'error')
-        setPosting(false); return
-      }
-
-      await supabase.from('vouchers').insert({
-        ref: form.ref, type: 'cash_receipt', posting_date: form.date,
-        description: `Customer Receipt — ${custName}`,
-        total_amount: amount, status: 'posted', journal_id: journal.id,
-        payment_method: form.method, notes: form.narration,
-        // Migration 027. NULL on cash (nothing to reconcile), always set on
-        // every other method because post() blocks the void case above.
-        payment_ref: form.transactionId.trim() || null,
-        // Ref guard (migration_receipt_ref_guard): the deposit account keys
-        // the duplicate index and the per-bank format profile; the override
-        // flag lets an audited super-admin bypass pass the DB trigger.
-        deposit_account_id: form.depositAccountId || null,
-        ref_guard_override: refGuardOverridden,
-        posted_by: getPostedBy(), customer_id: cust.id,
-      })
+      const { data, error } = await supabase.rpc('post_trade_voucher', { p: {
+        kind: 'cash_receipt', request_id: receiptKey.current, date: form.date, party_id: cust.id,
+        amount, cash_id: form.depositAccountId, method: form.method, notes: form.narration,
+        payment_ref: form.transactionId.trim(), override: !!overrideAudit, override_audit: overrideAudit, ref: form.ref,
+        allocations: paymentState.allocations.filter(i => i.allocation > 0).map(i => ({ id: i.id, amount: i.allocation })),
+      } })
+      if (error) throw error
       if (form.transactionId.trim() && form.method !== 'cash') {
         learnRefShape(form.depositAccountId, form.transactionId.trim())
       }
@@ -417,8 +377,8 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
       const allocCount = paymentState.allocations.filter(a => a.allocation > 0).length
       showToast(
         allocCount > 0
-          ? `${form.ref} posted · ${allocCount} invoice${allocCount > 1 ? 's' : ''} settled · TZS ${paymentState.allocatedTotal.toLocaleString()}`
-          : `${form.ref} posted · TZS ${amount.toLocaleString()} credit on account`
+          ? `${data.ref} posted · ${allocCount} invoice${allocCount > 1 ? 's' : ''} settled · TZS ${paymentState.allocatedTotal.toLocaleString()}`
+          : `${data.ref} posted · TZS ${amount.toLocaleString()} credit on account`
       )
       await resetFormAfterPost()
     } catch (err: any) {

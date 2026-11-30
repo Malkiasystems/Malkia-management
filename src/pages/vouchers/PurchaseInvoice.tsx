@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../../lib/supabase'
 import VoucherPage from '../../components/VoucherPage'
 import { FG } from '../../components/FormHelpers'
 import Toast from '../../components/Toast'
 import DraftBanner from '../../components/DraftBanner'
-import { nextRef, insertJournalWithRetry } from '../../lib/refs'
-import { today, tzs, getPostedBy } from '../../lib/utils'
+import { nextRef } from '../../lib/refs'
+import { today, tzs } from '../../lib/utils'
 import { useVoucherDraft } from '../../lib/useVoucherDraft'
 import type { Page } from '../../lib/types'
 
@@ -17,6 +17,7 @@ interface InvLine { productId: string; desc: string; qty: number; unitCost: numb
 export default function PurchaseInvoice({ onNav }: Props) {
   const [toast, setToast] = useState('')
   const [toastType, setToastType] = useState<'success' | 'error'>('success')
+  const requestKey = useRef(crypto.randomUUID())
   const [posting, setPosting] = useState(false)
   const [suppliers, setSuppliers] = useState<DBSupplier[]>([])
   const [products, setProducts] = useState<DBProduct[]>([])
@@ -28,7 +29,7 @@ export default function PurchaseInvoice({ onNav }: Props) {
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
 
   // ─── Draft persistence ─────────────────────────────────────────────────
-  type PIDraft = { form: typeof form; lines: InvLine[] }
+  type PIDraft = { form: typeof form; lines: InvLine[]; requestId?: string }
   const {
     availableDraft, draftAgeMs,
     saveDraft, clearDraft, acknowledgeResume, discardDraft,
@@ -36,6 +37,7 @@ export default function PurchaseInvoice({ onNav }: Props) {
 
   const resumeDraft = () => {
     if (!availableDraft) return
+    if (availableDraft.requestId) requestKey.current = availableDraft.requestId as typeof requestKey.current
     setForm(availableDraft.form)
     setLines(availableDraft.lines)
     acknowledgeResume()
@@ -52,7 +54,7 @@ export default function PurchaseInvoice({ onNav }: Props) {
       form.notes.trim().length > 0 ||
       lines.some(l => l.productId || l.desc || l.qty !== 1 || l.unitCost > 0)
     if (!hasAnything) return
-    saveDraft({ form, lines })
+    saveDraft({ form, lines, requestId: requestKey.current })
   }, [form, lines, saveDraft])
 
   const loadSuppliers = async () => {
@@ -93,93 +95,16 @@ export default function PurchaseInvoice({ onNav }: Props) {
     setPosting(true)
 
     try {
-      // Get account IDs — Dr GRN Interim / Cr AP
-      const { data: acctData } = await supabase.from('accounts').select('id, code').in('code', ['1121', '2010'])
-      const grnInterimId = acctData?.find(a => a.code === '1121')?.id
-      const apId = acctData?.find(a => a.code === '2010')?.id
-      if (!grnInterimId || !apId) throw new Error('Accounts 1121 or 2010 not found. Check Chart of Accounts.')
-
-      const supplier = suppliers.find(s => s.id === form.supplier)
-
-      // Create journal: Dr GRN Interim / Cr AP
-      const { data: journalRaw, error: jErr } = await insertJournalWithRetry({
-        ref: 'JV-' + form.ref,
-        posting_date: form.date,
-        description: `Purchase Invoice — ${supplier?.name} — ${form.ref}`,
-        journal_type: 'purchase_invoice',
-        source_type: 'purchase_invoice',
-        source_ref: form.ref,
-        posted_by: getPostedBy(),
-        status: 'posted',
-      })  
-      if (jErr || !journalRaw) throw new Error(jErr?.message || "Journal insert failed")
-      const journal = journalRaw
-
-      // Journal lines
-      const { error: jlErr } = await supabase.from('journal_lines').insert([
-        { journal_id: journal.id, line_number: 1, account_id: grnInterimId, description: `GRN Interim cleared — ${form.grnRef || form.ref}`, debit: total, credit: 0, supplier_id: form.supplier },
-        { journal_id: journal.id, line_number: 2, account_id: apId, description: `AP — ${supplier?.name} — ${form.ref}`, debit: 0, credit: total, supplier_id: form.supplier },
-      ])
-      if (jlErr) throw new Error('Journal lines: ' + jlErr.message)
-
-      // Update account balances
-      await Promise.all([
-        supabase.rpc('update_account_balance', { p_account_id: grnInterimId, p_debit: total, p_credit: 0 }),
-        supabase.rpc('update_account_balance', { p_account_id: apId, p_debit: 0, p_credit: total }),
-      ])
-
-      // Create voucher
-      const { data: voucher, error: vErr } = await supabase.from('vouchers').insert({
-        ref: form.ref,
-        type: 'purchase_invoice',
-        posting_date: form.date,
-        due_date: form.dueDate || null,
-        description: `Purchase Invoice — ${supplier?.name}`,
-        total_amount: total,
-        status: 'posted',
-        supplier_id: form.supplier,
-        journal_id: journal.id,
-        notes: form.notes,
-        posted_by: getPostedBy(),
-      }).select('id').single()
-      if (vErr || !voucher) throw new Error(vErr?.message || 'Voucher insert failed')
-
-      // Save voucher lines
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i]
-        if (!line.amount) continue
-        await supabase.from('voucher_lines').insert({
-          voucher_id: voucher.id,
-          line_number: i + 1,
-          product_id: line.productId || null,
-          description: line.desc,
-          qty: line.qty,
-          unit_cost: line.unitCost,
-          subtotal: line.amount,
-          total: line.amount,
-        })
-      }
-
-      // Update supplier balance
-      if (supplier) {
-        await supabase.from('suppliers').update({ balance_tzs: (supplier.balance_tzs || 0) + total }).eq('id', form.supplier)
-      }
-
-      // Create vendor ledger entry
-      await supabase.from('vendor_ledger_entries').insert({
-        supplier_id: form.supplier,
-        posting_date: form.date,
-        document_type: 'invoice',
-        document_ref: form.ref,
-        description: `Purchase Invoice — ${supplier?.name}`,
-        amount_tzs: total,
-        remaining_amount: total,
-        is_open: true,
-        due_date: form.dueDate || null,
-        journal_id: journal.id,
-      })
-
-      showToast(`${form.ref} posted · Dr GRN Interim (1121) / Cr AP (2010) · 1121 cleared · Supplier balance updated`)
+      const { data, error } = await supabase.rpc('post_trade_voucher', { p: {
+        kind: 'purchase_invoice', request_id: requestKey.current, date: form.date, due_date: form.dueDate,
+        party_id: form.supplier, amount: total, po_ref: form.poRef,
+        notes: [form.supplierRef && `Supplier ref ${form.supplierRef}`, form.grnRef && `GRN ${form.grnRef}`, form.notes].filter(Boolean).join(' · '),
+        lines: lines.filter(l => l.productId || l.desc || l.amount).map(l => ({
+          product_id: l.productId || null, description: l.desc, qty: l.qty, cost: l.unitCost,
+        })),
+      } })
+      if (error) throw error
+      showToast(`${data.ref} posted · Supplier bill and journal recorded`)
       clearDraft()  // posted successfully
       onNav('vouchers')
 
@@ -193,7 +118,7 @@ export default function PurchaseInvoice({ onNav }: Props) {
   return (
     <VoucherPage title="Purchase Invoice" icon="" subtitle="Match supplier invoice to GRN — clears 1121, creates AP entry" color="rgba(168,85,247,.12)"
       onPost={post} postLabel={posting ? 'Posting…' : 'Post Invoice'}
-      journalNote="Dr GRN Interim (1121) · Cr Accounts Payable (2010) · Clears the GRN interim balance · Creates open AP entry">
+      journalNote="Dr GRN Interim (1121) · Cr supplier AP · Clears the GRN interim balance · Creates open AP entry">
 
       {availableDraft && draftAgeMs !== null && (
         <DraftBanner draftAgeMs={draftAgeMs} onResume={resumeDraft} onDiscard={discardDraft} />
@@ -271,7 +196,7 @@ export default function PurchaseInvoice({ onNav }: Props) {
       </div>
 
       <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: 14, fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--text3)' }}>
-        After posting: GRN Interim (1121) clears · AP Suppliers (2010) increases · Vendor ledger entry created · Supplier balance updated
+        After posting: GRN Interim (1121) clears · the configured supplier AP increases · Vendor ledger entry created · Supplier balance updated
       </div>
 
       {toast && <Toast message={toast} type={toastType} onClose={() => setToast('')} />}

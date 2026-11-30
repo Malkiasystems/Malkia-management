@@ -25,7 +25,7 @@ import type { Page } from '../../lib/types'
 interface Props { onNav: (p: Page) => void }
 
 interface DBAccount { id: string; code: string; name: string; type: string; category: string; balance?: number | null; parent_id?: string | null; allow_direct_posting?: boolean | null; sort_order?: number | null }
-interface DBSupplier { id: string; name: string; balance_tzs: number; is_supplier?: boolean | null; is_vendor?: boolean | null }
+interface DBSupplier { id: string; name: string; balance_tzs: number; ap_account_id: string | null; is_supplier?: boolean | null; is_vendor?: boolean | null }
 
 export default function CashPayment({ onNav }: Props) {
   const { user, can, isSuperAdmin } = useAuth()
@@ -35,6 +35,7 @@ export default function CashPayment({ onNav }: Props) {
   // Synchronous double-submit latch — React state alone lets two clicks in
   // the same tick both pass. Same guard BankTransfer got after the triple
   // 384,000 post; shared by BOTH posting paths (direct + approval).
+  const paymentKey = useRef(crypto.randomUUID())
   const postingRef = useRef(false)
   const [accounts, setAccounts] = useState<DBAccount[]>([])
   const [suppliers, setSuppliers] = useState<DBSupplier[]>([])
@@ -103,7 +104,23 @@ export default function CashPayment({ onNav }: Props) {
   // supplier payment. The debit side is locked to 2010 whenever payee type
   // is Supplier. Vendor and Other keep the category picker, because those
   // genuinely are expenses.
-  const apAccount = accounts.find(a => a.code === '2010')
+  const [billChoice, setBillChoice] = useState('fifo')
+  const [bills, setBills] = useState<Array<{ id: string; document_ref: string; remaining_amount: number }>>([])
+  useEffect(() => {
+    let current = true
+    setBills([])
+    setBillChoice('fifo')
+    if (payeeType === 'supplier' && form.supplierId) {
+      supabase.from('vendor_ledger_entries').select('id,document_ref,remaining_amount')
+        .eq('supplier_id', form.supplierId).eq('document_type','invoice').eq('is_open',true)
+        .gt('remaining_amount',0).lte('posting_date',form.date).order('posting_date').then(({ data }) => {
+          if (current && data) setBills(data)
+        })
+    }
+    return () => { current = false }
+  }, [payeeType, form.supplierId, form.date])
+  const selectedAp = suppliers.find(s => s.id === form.supplierId)?.ap_account_id
+  const apAccount = accounts.find(a => selectedAp ? a.id === selectedAp : a.code === '2010')
   // Delivery & Shipping payouts lock to 2085 the same way: the debit is the
   // float liability, never a category pick.
   const floatAccount = accounts.find(a => a.code === '2085')
@@ -115,7 +132,7 @@ export default function CashPayment({ onNav }: Props) {
       setForm(f => ({ ...f, expAccount: floatAccount.id }))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [payeeType, accounts])
+  }, [payeeType, accounts, selectedAp])
 
   const handleQuickAddCreated = async (id: string, name: string) => {
     setQuickAdd(null)
@@ -135,7 +152,7 @@ export default function CashPayment({ onNav }: Props) {
   }
 
   const loadSuppliers = async () => {
-    const { data } = await supabase.from('suppliers').select('id, name, balance_tzs, is_supplier, is_vendor').eq('is_active', true).order('name')
+    const { data } = await supabase.from('suppliers').select('id, name, balance_tzs, ap_account_id, is_supplier, is_vendor').eq('is_active', true).order('name')
     if (data) setSuppliers(data)
   }
 
@@ -206,11 +223,12 @@ export default function CashPayment({ onNav }: Props) {
         ref: draftRef, type: 'cash_payment', posting_date: form.date,
         description: `Cash Payment — ${form.payTo}`, total_amount: amount,
         status: 'pending_approval', posted_by: user.full_name, notes: form.narration,
-        branch: form.branch, supplier_id: form.supplierId || null, payment_method: 'cash',
+        branch: form.branch, supplier_id: form.supplierId || null, payment_method: payMethod, payment_ref: form.chequeNo.trim() || null,
       }).select('id').single()
       if (vErr || !voucher) throw new Error('Pending voucher: ' + (vErr?.message || 'unknown'))
 
       const payload = {
+        payeeType, billChoice,
         form: { date: form.date, ref: draftRef, paidTo: form.payTo, notes: form.narration },
         lines: [{ desc: form.narration || form.payTo, amount, accountId: form.expAccount }],
         cashAccountId: form.cashAccount,
@@ -255,12 +273,12 @@ export default function CashPayment({ onNav }: Props) {
     if (!form.amount) { showToast('Please enter amount', 'error'); return }
     if (!form.cashAccount) { showToast('Please select cash/bank account', 'error'); return }
     if (!form.expAccount) { showToast('Please select expense/debit account', 'error'); return }
-    if (requireVendor && payeeType !== 'other' && !form.supplierId) { showToast('Select the supplier or vendor being paid.', 'error'); return }
+    if ((payeeType === 'supplier' || (requireVendor && payeeType === 'vendor')) && !form.supplierId) { showToast('Select the supplier or vendor being paid.', 'error'); return }
     // Supplier payments settle a liability, not an expense. If the lock has
     // been defeated by a stale draft or a missing account, refuse rather
     // than let GL and subledger diverge again.
     if (payeeType === 'supplier' && (!apAccount || form.expAccount !== apAccount.id)) {
-      showToast('Supplier payments settle Accounts Payable (2010). Account 2010 was not found or not selected.', 'error'); return
+      showToast('Select a supplier with an active payable account.', 'error'); return
     }
     if (payeeType === 'delivery' && (!floatAccount || form.expAccount !== floatAccount.id)) {
       showToast('Delivery & Shipping payouts settle the float (2085). Account 2085 was not found — check the Chart of Accounts.', 'error'); return
@@ -312,6 +330,19 @@ export default function CashPayment({ onNav }: Props) {
       const cashAcct = accounts.find(a => a.id === form.cashAccount)
       const expAcct = accounts.find(a => a.id === form.expAccount)
       if (!cashAcct || !expAcct) throw new Error('Accounts not found')
+
+      if (form.supplierId && (payeeType === 'supplier' || payeeType === 'vendor')) {
+        const { data, error } = await supabase.rpc('post_trade_voucher', { p: {
+          kind: 'cash_payment', request_id: paymentKey.current, party_id: form.supplierId, date: form.date,
+          amount, cash_id: cashAcct.id, method: payMethod, notes: form.narration,
+          payment_ref: form.chequeNo.trim(), branch: form.branch, bill_choice: billChoice, payee_type: payeeType, debit_id: expAcct.id,
+        } })
+        if (error) throw error
+        showToast(payeeType === 'vendor' ? `${data.ref} posted · Vendor payment recorded` :
+          `${data.ref} posted · TZS ${(amount - data.remaining).toLocaleString()} matched to bills · TZS ${data.remaining.toLocaleString()} on account`)
+        onNav('vouchers')
+        return
+      }
 
       // Fresh ref at POST time. The ref shown in the form was computed at
       // mount and is stale the moment anyone else posts a payment — that is
@@ -375,27 +406,6 @@ export default function CashPayment({ onNav }: Props) {
       })
       if (vErr) throw new Error('Voucher: ' + vErr.message)
 
-      // Update supplier balance and create vendor ledger entry if supplier selected
-      if (form.supplierId) {
-        const supplier = suppliers.find(s => s.id === form.supplierId)
-        if (supplier) {
-          await supabase.from('suppliers').update({ balance_tzs: supplier.balance_tzs - amount }).eq('id', form.supplierId)
-        }
-
-        // Create vendor ledger entry for supplier payment
-        await supabase.from('vendor_ledger_entries').insert({
-          supplier_id: form.supplierId,
-          posting_date: form.date,
-          document_type: 'payment',
-          document_ref: finalRef,
-          description: `Cash Payment — ${form.payTo}${form.narration ? ' — ' + form.narration : ''}`,
-          amount_tzs: -amount,
-          remaining_amount: 0,
-          is_open: false,
-          journal_id: journal.id,
-        })
-      }
-
       showToast(`${finalRef} posted · Dr ${expAcct.code} / Cr ${cashAcct.code} · Journal created`)
       onNav('vouchers')
 
@@ -456,7 +466,16 @@ export default function CashPayment({ onNav }: Props) {
                 {supplierList.map(sp => <option key={sp.id} value={sp.id}>{sp.name} · Balance: TZS {sp.balance_tzs?.toLocaleString()}</option>)}
                 <option value="__add__">＋ Add new supplier…</option>
               </select>
-              <GuideTip>Paying one reduces what you owe them: the debit locks to 2010 Accounts Payable, and the payment lands on their statement.</GuideTip>
+              <GuideTip>Choose how to apply this payment. Any excess stays on the supplier account.</GuideTip>
+            </FG>
+          )}
+          {payeeType === 'supplier' && form.supplierId && (
+            <FG label="Apply payment to">
+              <select className="form-input" value={billChoice} onChange={e => setBillChoice(e.target.value)}>
+                <option value="fifo">Oldest open bills first</option>
+                {bills.map(b => <option key={b.id} value={b.id}>{b.document_ref} · TZS {b.remaining_amount.toLocaleString()}</option>)}
+                <option value="credit">Leave as a supplier advance</option>
+              </select>
             </FG>
           )}
           {payeeType === 'vendor' && (
@@ -510,7 +529,7 @@ export default function CashPayment({ onNav }: Props) {
           </FG>
           <FG label="Expense / Debit Account" req>
             {payeeType === 'supplier' ? (
-              <input className="form-input" value="2010 — Accounts Payable (locked for supplier payments)" readOnly
+              <input className="form-input" value={apAccount ? `${apAccount.code} — ${apAccount.name}` : 'Select supplier'} readOnly
                 style={{ color: 'var(--text3)', fontFamily: 'var(--mono)', fontSize: 12 }} />
             ) : payeeType === 'delivery' ? (
               <input className="form-input" value="2085 — Delivery & Shipping Float (locked for rider payouts)" readOnly
