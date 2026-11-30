@@ -1,9 +1,11 @@
+import TradeReconciliation from '../components/TradeReconciliation'
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { tzs, localIso } from '../lib/utils'
 import { printHtmlDocument } from '../lib/printDocument'
 
 interface AREntry {
+  id: string
   customer_id: string; customer_name: string; whatsapp: string
   document_ref: string; document_type: string; posting_date: string
   due_date: string; amount: number; remaining_amount: number
@@ -18,8 +20,8 @@ const Ic = ({ n, s = 14, c = 'currentColor' }: { n: string; s?: number; c?: stri
   return <svg {...p}><circle cx="12" cy="12" r="10"/></svg>
 }
 
-const BUCKETS = ['Current', '1-30 Days', '31-60 Days', '61-90 Days', '90+ Days']
-const BUCKET_COLORS = ['var(--green)', 'var(--yellow)', 'var(--accent)', 'var(--red)', '#c0392b']
+const BUCKETS = ['Current', '1-30 Days', '31-60 Days', '61-90 Days', '90+ Days', 'Credits on account']
+const BUCKET_COLORS = ['var(--green)', 'var(--yellow)', 'var(--accent)', 'var(--red)', '#c0392b', '#28645d']
 
 const getBucket = (days: number) => {
   if (days <= 0) return 'Current'
@@ -31,6 +33,7 @@ const getBucket = (days: number) => {
 
 export default function ARAgingReport() {
   const [entries, setEntries] = useState<AREntry[]>([])
+  const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(true)
   const [showExport, setShowExport] = useState(false)
   const [asAt] = useState(localIso(new Date()))
@@ -39,30 +42,40 @@ export default function ARAgingReport() {
 
   const load = async () => {
     setLoading(true)
-    const { data } = await supabase.from('customer_ledger_entries')
-      .select(`customer_id, document_ref, document_type, posting_date, due_date, amount, remaining_amount, is_open, customers(name, whatsapp)`)
-      .eq('is_open', true).gt('remaining_amount', 0).order('posting_date', { ascending: true })
-    if (data) {
-      const today = new Date()
-      const parsed: AREntry[] = data.map((e: any) => {
-        const due = e.due_date ? new Date(e.due_date) : new Date(e.posting_date)
-        const days = Math.floor((today.getTime() - due.getTime()) / 86400000)
-        return {
-          customer_id: e.customer_id,
-          customer_name: e.customers?.name || 'Unknown',
-          whatsapp: e.customers?.whatsapp || '—',
-          document_ref: e.document_ref,
-          document_type: e.document_type,
-          posting_date: e.posting_date,
-          due_date: e.due_date || e.posting_date,
-          amount: e.amount,
-          remaining_amount: e.remaining_amount,
-          days_overdue: days,
-          bucket: getBucket(days),
-        }
-      })
-      setEntries(parsed)
+    setLoadError('')
+    const data = []
+    for (let offset = 0; ; offset += 500) {
+      const { data: page, error } = await supabase.from('customer_ledger_entries')
+        .select(`id, customer_id, document_ref, document_type, posting_date, due_date, amount, remaining_amount, is_open, customers(name, whatsapp)`)
+        .eq('is_open', true).neq('remaining_amount', 0).order('posting_date', { ascending: true })
+        .order('id').range(offset, offset + 499)
+      if (error) {
+        setLoadError(error.message)
+        setLoading(false)
+        return
+      }
+      data.push(...(page || []))
+      if (!page || page.length < 500) break
     }
+    const today = new Date()
+    const parsed: AREntry[] = data.map((e: any) => {
+      const due = e.due_date ? new Date(e.due_date) : new Date(e.posting_date)
+      const days = Math.floor((today.getTime() - due.getTime()) / 86400000)
+      return {
+        id: e.id, customer_id: e.customer_id,
+        customer_name: e.customers?.name || 'Unknown',
+        whatsapp: e.customers?.whatsapp || '—',
+        document_ref: e.document_ref,
+        document_type: e.document_type,
+        posting_date: e.posting_date,
+        due_date: e.due_date || e.posting_date,
+        amount: e.amount,
+        remaining_amount: e.remaining_amount,
+        days_overdue: days,
+        bucket: e.remaining_amount < 0 ? 'Credits on account' : getBucket(days),
+      }
+    })
+    setEntries(parsed)
     setLoading(false)
   }
 
@@ -103,7 +116,7 @@ export default function ARAgingReport() {
         .logo-area{display:flex;align-items:center;gap:12px}.logo-mark{width:44px;height:44px;background:#0a0a0a;border-radius:10px;display:flex;align-items:center;justify-content:center}.logo-inner{width:24px;height:24px;background:#D48744;border-radius:5px}
         .company-name{font-family:'Syne',sans-serif;font-size:16px;font-weight:800}.company-sub{font-family:'DM Mono',monospace;font-size:9px;color:#666;margin-top:2px}
         .doc-title{font-family:'Syne',sans-serif;font-size:18px;font-weight:800;text-align:right}.doc-meta{font-family:'DM Mono',monospace;font-size:9px;color:#888;text-align:right;margin-top:3px;line-height:1.5}
-        .buckets{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:20px}
+        .buckets{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-bottom:20px}
         .bucket{padding:10px 12px;border-radius:8px;background:#f5f5f5}.bucket-label{font-family:'DM Mono',monospace;font-size:9px;color:#888;text-transform:uppercase;margin-bottom:4px}.bucket-val{font-family:'DM Mono',monospace;font-size:14px;font-weight:700}
         table{width:100%;border-collapse:collapse}th{font-family:'DM Mono',monospace;font-size:8px;text-transform:uppercase;letter-spacing:1px;padding:8px 8px;background:#0a0a0a;color:#fff;text-align:left}
         td{padding:6px 8px;border-bottom:1px solid #f0f0f0}.num{text-align:right;font-family:'DM Mono',monospace}
@@ -112,10 +125,10 @@ export default function ARAgingReport() {
       </style></head><body>
       <div class="header">
         <div class="logo-area"><div class="logo-mark"><div class="logo-inner"></div></div><div><div class="company-name">Malkia Wellness Group Ltd</div><div class="company-sub">Dar es Salaam, Tanzania · AR Aging Report</div></div></div>
-        <div><div class="doc-title">Accounts Receivable Aging</div><div class="doc-meta">As at ${asAt}<br>Generated: ${now}<br>${entries.length} open invoices · ${Object.keys(byCustomer).length} customers</div></div>
+        <div><div class="doc-title">Accounts Receivable Aging</div><div class="doc-meta">As at ${asAt}<br>Generated: ${now}<br>${entries.length} open items · ${Object.keys(byCustomer).length} customers</div></div>
       </div>
       <div class="buckets">
-        ${BUCKETS.map((b, i) => `<div class="bucket"><div class="bucket-label">${b}</div><div class="bucket-val" style="color:${['#1a7a4a','#e67e22','#D48744','#c0392b','#8b0000'][i]}">${(byBucket[b]||0).toLocaleString()}</div></div>`).join('')}
+        ${BUCKETS.map((b, i) => `<div class="bucket"><div class="bucket-label">${b}</div><div class="bucket-val" style="color:${['#1a7a4a','#e67e22','#D48744','#c0392b','#8b0000', '#28645d'][i]}">${(byBucket[b]||0).toLocaleString()}</div></div>`).join('')}
       </div>
       <table>
         <thead><tr><th>Ref</th><th>Type</th><th>Due Date</th><th>Days</th><th>Bucket</th><th class="num">Outstanding (TZS)</th></tr></thead>
@@ -127,12 +140,16 @@ export default function ARAgingReport() {
     if (!printRes.ok && printRes.error) alert(printRes.error)
   }
 
+  if (loadError) return <div role="alert" className="card" style={{padding:20}}>
+    Unable to load the aging report. {loadError} <button className="btn btn-ghost" onClick={load}>Retry</button>
+  </div>
+
   return (
     <div className="page">
       <div className="page-header">
         <div>
           <div className="page-title">AR Aging Report</div>
-          <div className="page-sub">Who owes you · {entries.length} open invoices · {Object.keys(byCustomer).length} customers · <span className="sync-dot"></span> Live</div>
+          <div className="page-sub">Who owes you · {entries.length} open items · {Object.keys(byCustomer).length} customers · <span className="sync-dot"></span> Live</div>
         </div>
         <div className="page-actions">
           <button className="btn btn-ghost btn-sm" style={{ display: 'flex', alignItems: 'center', gap: 6 }} onClick={load}><Ic n="refresh" /> Refresh</button>
@@ -149,12 +166,16 @@ export default function ARAgingReport() {
       </div>
 
       {/* Aging buckets */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12, marginBottom: 20 }}>
+      <TradeReconciliation side="AR" reload={load} items={entries.map(e => ({
+        id: e.id, party: e.customer_id, name: e.customer_name, ref: e.document_ref,
+        type: e.document_type, remaining: e.remaining_amount,
+      }))} />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(110px,1fr))', gap: 12, marginBottom: 20 }}>
         {BUCKETS.map((b, i) => (
           <div key={b} style={{ background: 'var(--surface)', border: `1px solid ${BUCKET_COLORS[i]}40`, borderTop: `3px solid ${BUCKET_COLORS[i]}`, borderRadius: 10, padding: '12px 14px' }}>
             <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', marginBottom: 6 }}>{b}</div>
             <div style={{ fontFamily: 'var(--mono)', fontSize: 16, fontWeight: 700, color: BUCKET_COLORS[i] }}>{tzs(byBucket[b] || 0)}</div>
-            <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 4 }}>{entries.filter(e => e.bucket === b).length} invoices</div>
+            <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 4 }}>{entries.filter(e => e.bucket === b).length} items</div>
           </div>
         ))}
       </div>

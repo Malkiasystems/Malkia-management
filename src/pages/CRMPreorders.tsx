@@ -9,7 +9,7 @@ import { nextRef, insertJournalWithRetry } from '../lib/refs'
 // landing as customer credit that the fulfilment invoice consumes
 // automatically ("SETTLED · covered by account credit" on the printout).
 // These tables only record the promise; the ledger records the money.
-import { getPostedBy } from '../components/CustomerPaymentFlow'
+import { getPostedBy } from '../lib/utils'
 
 interface Props {
   onNav: (p: Page) => void // used for navigation actions
