@@ -1,3 +1,4 @@
+import { StockVoucher } from './stockVoucher'
 /**
  * CashSale posting logic
  * Extracted from CashSale.tsx — contains post() and updateVoucher()
@@ -480,7 +481,9 @@ export async function updateCashSale(params: UpdateParams): Promise<{ success: b
   const journalId = editVoucherData.journal_id
 
   try {
-    const lineItems = lines.filter(l => l.productId && l.amount > 0)
+    const lineItems = lines.filter(l => l.productId && l.qty > 0)
+
+    const postingBatch = new StockVoucher('cash_sale_edit', { voucher_id: voucherId, updated_at: editVoucherData.updated_at })
     const newSubtotal = lineItems.reduce((sum, l) => sum + l.amount, 0)
     const deliveryTotal = (parseInt(townDelivery) || 0) + (parseInt(upcountryShipping) || 0)
     const newTotal = newSubtotal + deliveryTotal
@@ -512,38 +515,19 @@ export async function updateCashSale(params: UpdateParams): Promise<{ success: b
           ctxPayload.internal_notes = customerContext.notes
         }
       }
-      await supabase.from('customers').update({
+      postingBatch.update('customers', selectedCust.id, {
         name: newCustName.trim(),
         whatsapp: cleaned || null,
         ...ctxPayload,
-      }).eq('id', selectedCust.id)
+      })
     }
 
     // ── 2. Compute label + split TOGETHER (no drift possible)
     const paymentLabel = buildPaymentLabel(isSplit, splitLines, currentMethod)
     const paymentSplitData = buildPaymentSplit(isSplit, newTotal, totalSplitPaid, splitLines, currentMethod)
 
-    // ── 3. REVERSE old journal lines: undo balance impact, then delete them
-    if (journalId) {
-      const { data: oldJLines } = await supabase
-        .from('journal_lines')
-        .select('account_id, debit, credit')
-        .eq('journal_id', journalId)
-
-      if (oldJLines && oldJLines.length > 0) {
-        await Promise.all(oldJLines.map(l =>
-          supabase.rpc('update_account_balance', {
-            p_account_id: l.account_id,
-            p_debit: -(l.debit || 0),
-            p_credit: -(l.credit || 0),
-          })
-        ))
-        await supabase.from('journal_lines').delete().eq('journal_id', journalId)
-      }
-    }
-
     // ── 4. Update voucher header — payment_method AND payment_split together
-    const { error: vErr } = await supabase.from('vouchers').update({
+    postingBatch.update('vouchers', voucherId, {
       subtotal: newSubtotal,
       total_amount: newTotal,
       payment_method: paymentLabel,
@@ -556,34 +540,18 @@ export async function updateCashSale(params: UpdateParams): Promise<{ success: b
         paymentRef ? `Ref: ${paymentRef}` : '',
         `Edited by ${userName} on ${new Date().toISOString()}`,
       ].filter(Boolean).join(' · ') || null,
-    }).eq('id', voucherId)
-    if (vErr) throw new Error('Voucher update: ' + vErr.message)
-
-    // ── 5. Restore stock from old voucher lines, then delete & re-insert
-    const oldLines = editVoucherData.voucher_lines || []
-    for (const oldLine of oldLines) {
-      if (!oldLine.product_id) continue
-      const prod = dbProducts.find(p => p.id === oldLine.product_id)
-      if (prod) {
-        await supabase.from('products')
-          .update({ qty_on_hand: prod.qty_on_hand + oldLine.qty })
-          .eq('id', oldLine.product_id)
-      }
-    }
-    await supabase.from('voucher_lines').delete().eq('voucher_id', voucherId)
+    })
 
     for (let i = 0; i < lineItems.length; i++) {
       const line = lineItems[i]
       const prod = dbProducts.find(p => p.id === line.productId)
       if (!prod) continue
       const grossLineAmount = line.qty * line.price
-      await supabase.from('voucher_lines').insert({
+      postingBatch.insert('voucher_lines', {
         voucher_id: voucherId, line_number: i + 1, product_id: line.productId,
         description: line.name, qty: line.qty, unit_cost: prod.cost_price,
         unit_price: line.price, subtotal: grossLineAmount, total: line.amount,
       })
-      const currentQty = prod.qty_on_hand + (oldLines.find((ol: any) => ol.product_id === line.productId)?.qty || 0)
-      await supabase.from('products').update({ qty_on_hand: currentQty - line.qty }).eq('id', line.productId)
     }
 
     // ── 6. RE-POST journal_lines with new amounts and (potentially new) accounts
@@ -624,22 +592,15 @@ export async function updateCashSale(params: UpdateParams): Promise<{ success: b
         jLines.push({ journal_id: journalId, line_number: ln++, account_id: delivFloatId, description: `Delivery float — ${ref}`, debit: 0, credit: deliveryTotal })
       }
 
-      const { error: jlErr } = await supabase.from('journal_lines').insert(jLines)
-      if (jlErr) throw new Error('Journal lines re-post: ' + jlErr.message)
-
-      await Promise.all(jLines.map(l =>
-        supabase.rpc('update_account_balance', {
-          p_account_id: l.account_id,
-          p_debit: l.debit,
-          p_credit: l.credit,
-        })
-      ))
+      postingBatch.insert('journal_lines', jLines)
 
       // Audit trail on the journal description
-      await supabase.from('journals').update({
+      postingBatch.update('journals', journalId, {
         description: `Cash Sale — ${newCustName.trim()} — ${ref} (edited by ${userName})`,
-      }).eq('id', journalId)
+      })
     }
+
+    await postingBatch.commit()
 
     return { success: true }
   } catch (err: any) {

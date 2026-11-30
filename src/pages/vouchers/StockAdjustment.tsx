@@ -1,3 +1,4 @@
+import { StockVoucher } from '../../lib/stockVoucher'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import VoucherPage from '../../components/VoucherPage'
@@ -5,7 +6,6 @@ import { FG } from '../../components/FormHelpers'
 import Toast from '../../components/Toast'
 import { nextRef } from '../../lib/refs'
 import { today } from '../../lib/utils'
-import { postLedgerEntry } from '../../lib/itemLedger'
 import { useAuth } from '../../lib/useAuth'
 import { checkApprovalRequired, submitForApproval } from '../../lib/useApproval'
 import { useUserLocation } from '../../lib/useUserLocation'
@@ -90,6 +90,8 @@ export default function StockAdjustment({ onNav }: Props) {
     setPosting(true)
 
     try {
+
+      const postingBatch = new StockVoucher('stock_adjustment')
       // 5082 is the real write-off account. This line used to look for '5080',
       // which does not exist in the chart of accounts, so writeoffId came back
       // undefined and the `&& writeoffId` guard below silently skipped the
@@ -111,12 +113,11 @@ export default function StockAdjustment({ onNav }: Props) {
           : 'Stock Variance account 6850 not found — run migration 028'
       )
 
-      const { error: vErr } = await supabase.from('vouchers').insert({
+      postingBatch.insert('vouchers', {
         ref: form.ref, type: 'stock_adjustment', posting_date: form.date,
         description: `Stock Adjustment — ${form.type} — ${form.reason}`,
         status: 'posted', posted_by: user.full_name, notes: form.notes,
       })  
-      if (vErr) throw new Error('Voucher: ' + vErr.message)
 
       const selectedLoc = locations.find(l => l.code === form.locationCode)
 
@@ -127,29 +128,13 @@ export default function StockAdjustment({ onNav }: Props) {
 
         const qtyChange = form.type === 'increase' ? line.qty : -line.qty
         const costAmount = Math.abs(line.qty) * prod.cost_price
-        const newQty = prod.qty_on_hand + qtyChange
-
-        await supabase.from('products').update({ qty_on_hand: newQty }).eq('id', line.productId)
-
-        await postLedgerEntry({
+        postingBatch.move({
           product_id: line.productId,
           entry_type: form.type === 'writeoff' ? 'write_off' : form.type === 'increase' ? 'positive_adjustment' : 'negative_adjustment',
           document_type: 'stock_adjustment', document_ref: form.ref,
           posting_date: form.date, qty: qtyChange, cost_amount: costAmount,
           location: selectedLoc || null,
         })
-
-        // Mirror the adjustment into product_locations so location balances stay accurate
-        if (selectedLoc) {
-          const { data: pl } = await supabase.from('product_locations')
-            .select('qty_on_hand').eq('product_id', line.productId).eq('location_id', selectedLoc.id).maybeSingle()
-          const currentLocQty = pl?.qty_on_hand ?? 0
-          const newLocQty = Math.max(0, currentLocQty + qtyChange)
-          await supabase.from('product_locations').upsert(
-            { product_id: line.productId, location_id: selectedLoc.id, location_code: selectedLoc.code, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-            { onConflict: 'product_id,location_id' }
-          )
-        }
 
         // Journal for EVERY adjustment type, not just write-offs.
         //
@@ -177,7 +162,7 @@ export default function StockAdjustment({ onNav }: Props) {
         if (costAmount > 0) {
           const isInbound = form.type === 'increase'
           const counterLabel = form.type === 'writeoff' ? 'Write-off' : 'Stock variance'
-          const { error: jErr } = await supabase.rpc('post_journal_transaction', {
+          postingBatch.journal({
             p_ref: 'JV-' + form.ref + '-' + (lines.indexOf(line) + 1),
             p_posting_date: form.date,
             p_description: `${counterLabel} — ${prod.name} — ${form.reason}`,
@@ -196,9 +181,11 @@ export default function StockAdjustment({ onNav }: Props) {
                   { account_id: inventoryId, description: `Inventory reduced — ${prod.name}`, debit: 0, credit: costAmount },
                 ],
           })
-          if (jErr) throw new Error('Journal: ' + jErr.message)
+
         }
       }
+
+      await postingBatch.commit()
 
       showToast(`${form.ref} posted · Stock and accounts both updated`)
       onNav('vouchers')

@@ -1,11 +1,11 @@
-import { insertJournalWithRetry } from '../../lib/refs'
+import { StockVoucher } from '../../lib/stockVoucher'
+import { nextRef } from '../../lib/refs'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import VoucherPage from '../../components/VoucherPage'
 import { FG } from '../../components/FormHelpers'
 import Toast from '../../components/Toast'
 import { today, tzs, getPostedBy } from '../../lib/utils'
-import { postLedgerEntry } from '../../lib/itemLedger'
 import { useUserLocation } from '../../lib/useUserLocation'
 import type { Page } from '../../lib/types'
 
@@ -28,6 +28,8 @@ export default function PurchaseReturn({ onNav }: Props) {
   useEffect(() => { loadData() }, [])
 
   const loadData = async () => {
+    const ref = await nextRef('purchase_return')
+    setForm(f => ({ ...f, ref }))
     const [{ data: prods }, { data: sups }, { data: locs }] = await Promise.all([
       supabase.from('products').select('id, name, cost_price, qty_on_hand').eq('is_active', true).order('name'),
       supabase.from('suppliers').select('id, name').eq('is_active', true).order('name'),
@@ -69,34 +71,30 @@ export default function PurchaseReturn({ onNav }: Props) {
     }
     setPosting(true)
     try {
+
+      const postingBatch = new StockVoucher('purchase_return')
       const { data: acctData } = await supabase.from('accounts').select('id, code').in('code', ['2010', '1110'])
       const apId = acctData?.find(a => a.code === '2010')?.id
       const inventoryId = acctData?.find(a => a.code === '1110')?.id
       if (!apId || !inventoryId) throw new Error('AP (2010) or Inventory (1110) account not found')
 
       const supplier = suppliers.find(s => s.id === form.supplierId)
-      const { data: jRaw, error: jErr } = await insertJournalWithRetry({
+      const jRaw = postingBatch.insert('journals', {
         ref: 'JV-' + form.ref, posting_date: form.date,
         description: `Purchase Return — ${supplier?.name} — ${form.ref}`,
         journal_type: 'purchase_return', source_type: 'purchase_return', source_ref: form.ref,
         posted_by: getPostedBy(), status: 'posted',
       })  
-      if (jErr || !jRaw) throw new Error(jErr?.message || "Journal insert failed")
+
       const j = jRaw
 
       const jLines = [
         { journal_id: j.id, line_number: 1, account_id: apId, description: `AP reduced — ${supplier?.name}`, debit: total, credit: 0 },
         { journal_id: j.id, line_number: 2, account_id: inventoryId, description: `Inventory returned — ${form.ref}`, debit: 0, credit: total },
       ]
-      const { error: jlErr } = await supabase.from('journal_lines').insert(jLines)
-      if (jlErr) throw new Error(jlErr.message)
+      postingBatch.insert('journal_lines', jLines)
 
-      await Promise.all([
-        supabase.rpc('update_account_balance', { p_account_id: apId, p_debit: total, p_credit: 0 }),
-        supabase.rpc('update_account_balance', { p_account_id: inventoryId, p_debit: 0, p_credit: total }),
-      ])
-
-      await supabase.from('vouchers').insert({
+      const voucher = postingBatch.insert('vouchers', {
         ref: form.ref, type: 'purchase_return', posting_date: form.date,
         description: `Purchase Return — ${supplier?.name}`,
         total_amount: total, status: 'posted', journal_id: j.id,
@@ -108,26 +106,17 @@ export default function PurchaseReturn({ onNav }: Props) {
       const selectedLoc = locations.find(l => l.code === form.locationCode)
       for (const line of lines) {
         if (!line.productId || !line.qty) continue
-        const prod = products.find(p => p.id === line.productId)
-        if (!prod) continue
-        await supabase.from('products').update({ qty_on_hand: Math.max(0, prod.qty_on_hand - line.qty) }).eq('id', line.productId)
-        await postLedgerEntry({
+        postingBatch.insert('voucher_lines', { voucher_id: voucher.id, line_number: lines.indexOf(line) + 1, product_id: line.productId, qty: line.qty, unit_cost: line.costPrice, subtotal: line.amount, total: line.amount })
+        postingBatch.move({
           product_id: line.productId, entry_type: 'purchase_return',
           document_type: 'purchase_return', document_ref: form.ref,
           posting_date: form.date, qty: -line.qty, cost_amount: line.costPrice * line.qty,
           location: selectedLoc || null,
         })
-        // Mirror the outbound return into product_locations
-        if (selectedLoc) {
-          const { data: pl } = await supabase.from('product_locations')
-            .select('qty_on_hand').eq('product_id', line.productId).eq('location_id', selectedLoc.id).maybeSingle()
-          const newLocQty = Math.max(0, (pl?.qty_on_hand ?? 0) - line.qty)
-          await supabase.from('product_locations').upsert(
-            { product_id: line.productId, location_id: selectedLoc.id, location_code: selectedLoc.code, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-            { onConflict: 'product_id,location_id' }
-          )
-        }
       }
+
+      postingBatch.insert('vendor_ledger_entries', { supplier_id: form.supplierId, posting_date: form.date, document_type: 'credit_note', document_ref: form.ref, description: 'Purchase return', amount_tzs: -total, remaining_amount: -total, is_open: true, journal_id: j.id })
+      await postingBatch.commit()
 
       showToast(`${form.ref} posted · Dr AP (2010) / Cr Inventory (1110) · ${tzs(total)}`)
       setTimeout(() => onNav('vouchers'), 1500)

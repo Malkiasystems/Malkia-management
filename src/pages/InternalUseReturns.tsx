@@ -1,3 +1,4 @@
+import { StockVoucher } from '../lib/stockVoucher'
 // ════════════════════════════════════════════════════════════════════════════
 // InternalUseReturns.tsx
 // Books temporary Internal Use stock back in when it's returned. Lists
@@ -11,8 +12,6 @@ import { useEffect, useState, useCallback } from 'react'
 import { localIso } from '../lib/utils'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/useAuth'
-import { insertJournalWithRetry } from '../lib/refs'
-import { postLedgerEntry } from '../lib/itemLedger'
 import type { Page } from '../lib/types'
 
 interface Props { onNav?: (p: Page) => void }
@@ -57,45 +56,39 @@ export default function InternalUseReturns({ onNav: _onNav }: Props) {
       const value = rq * (l.unit_cost || 0)
       const today = localIso(new Date())
 
+      const postingBatch = new StockVoucher('internal_use_return')
       // 1. Reversing journal: Dr Inventory, Cr expense (only if accounts known)
+      if (value > 0 && (!l.inventory_account_id || !l.expense_account_id)) throw new Error('Return accounts are missing')
       if (l.inventory_account_id && l.expense_account_id && value > 0) {
-        const { data: journal, error: jErr } = await insertJournalWithRetry({
-          ref: 'JV-IUR-' + l.ref, posting_date: today,
+        const journal = postingBatch.insert('journals', {
+          ref: 'JV-IUR-' + l.id + '-' + (l.qty_returned || 0), posting_date: today,
           description: `Internal Use return — ${l.product_name || 'item'} — ${l.ref}`,
           journal_type: 'internal_use_return', source_type: 'internal_use_return', source_ref: l.ref,
           posted_by: user?.full_name || 'System', status: 'posted',
         })
-        if (jErr || !journal) throw new Error(jErr?.message || 'Journal failed')
-        const { error: jlErr } = await supabase.from('journal_lines').insert([
+
+        postingBatch.insert('journal_lines', [
           { journal_id: journal.id, line_number: 1, account_id: l.inventory_account_id, description: `Inventory returned · ${l.ref}`, debit: value, credit: 0 },
           { journal_id: journal.id, line_number: 2, account_id: l.expense_account_id, description: `Reverse internal use · ${l.ref}`, debit: 0, credit: value },
         ])
-        if (jlErr) throw new Error('Journal lines: ' + jlErr.message)
-        await Promise.all([
-          supabase.rpc('update_account_balance', { p_account_id: l.inventory_account_id, p_debit: value, p_credit: 0 }),
-          supabase.rpc('update_account_balance', { p_account_id: l.expense_account_id, p_debit: 0, p_credit: value }),
-        ])
+
+
       }
 
       // 2. Ledger entry (stock coming back in), tagged as internal_use
-      await postLedgerEntry({
+      postingBatch.move({
         product_id: l.product_id, entry_type: 'positive_adjustment', document_type: 'internal_use',
         document_ref: l.ref, posting_date: today, qty: rq, cost_amount: value,
         location: { id: l.location_id, code: l.location_code || undefined },
       })
 
-      // 3. Increment the location's stock (trigger recomputes qty_on_hand)
-      const { data: existingLoc } = await supabase.from('product_locations')
-        .select('qty_on_hand').eq('product_id', l.product_id).eq('location_id', l.location_id).maybeSingle()
-      await supabase.from('product_locations').upsert(
-        { product_id: l.product_id, location_id: l.location_id, location_code: l.location_code, qty_on_hand: (existingLoc?.qty_on_hand ?? 0) + rq, last_updated: new Date().toISOString() },
-        { onConflict: 'product_id,location_id' })
-
       // 4. Update the loan
       const newReturned = l.qty_returned + rq
-      await supabase.from('iu_loans').update({
+      postingBatch.update('iu_loans', l.id, {
         qty_returned: newReturned, status: newReturned >= l.qty_issued - 0.001 ? 'returned' : 'outstanding',
-      }).eq('id', l.id)
+      }, { qty_returned: l.qty_returned, status: l.status })
+
+      await postingBatch.commit()
 
       flash(`${rq} × ${l.product_name || 'item'} booked back to ${l.location_code}`)
       setQtyInput(s => ({ ...s, [l.id]: '' }))

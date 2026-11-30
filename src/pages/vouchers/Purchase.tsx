@@ -1,3 +1,4 @@
+import { StockVoucher } from '../../lib/stockVoucher'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import ProductSearchSelect from '../../components/ProductSearchSelect'
@@ -5,9 +6,8 @@ import VoucherPage from '../../components/VoucherPage'
 import { FG } from '../../components/FormHelpers'
 import Toast from '../../components/Toast'
 import DraftBanner from '../../components/DraftBanner'
-import { nextRef, insertJournalWithRetry } from '../../lib/refs'
+import { nextRef } from '../../lib/refs'
 import { today, tzs } from '../../lib/utils'
-import { postLedgerEntry } from '../../lib/itemLedger'
 import { useVoucherDraft } from '../../lib/useVoucherDraft'
 import { useAuth } from '../../lib/useAuth'
 import { useUserLocation } from '../../lib/useUserLocation'
@@ -42,7 +42,6 @@ function methodFromAccount(a?: { code: string; name: string } | null): string {
   if (c.startsWith('103')) return 'Bank'
   return a.name
 }
-
 
 export default function Purchase({ onNav }: Props) {
   const { user, can } = useAuth()
@@ -264,6 +263,8 @@ export default function Purchase({ onNav }: Props) {
     try {
       // Resolve key accounts
       const inventoryAcct = accounts.find(a => a.code === '1110')
+
+      const postingBatch = new StockVoucher('purchase')
       const apAcct = accounts.find(a => a.code === '2010')
       if (!inventoryAcct) {
         const codes = accounts.filter(a => a.type === 'asset').slice(0, 8).map(a => a.code).join(', ')
@@ -282,7 +283,7 @@ export default function Purchase({ onNav }: Props) {
       // ─── Create journal ────────────────────────────────────────────────
       // Credit purchase: Dr Inventory / Cr Accounts Payable
       // Cash purchase:   Dr Inventory / Cr Bank or Cash
-      const { data: journalRaw, error: jErr } = await insertJournalWithRetry({
+      const journalRaw = postingBatch.insert('journals', {
         ref: 'JV-' + form.ref,
         posting_date: form.date,
         description: `Purchase — ${supplierName} — ${form.ref}`,
@@ -292,26 +293,21 @@ export default function Purchase({ onNav }: Props) {
         posted_by: user.full_name,
         status: 'posted',
       })
-      if (jErr || !journalRaw) throw new Error(jErr?.message || 'Journal insert failed')
+
       const journal = journalRaw
 
       const creditAcctId = isCredit ? apAcct!.id : form.payAccount
       const creditAcctLabel = isCredit ? `AP — ${supplierName}` : `Paid via ${accounts.find(a => a.id === form.payAccount)?.name || ''}`
 
-      const { error: jlErr } = await supabase.from('journal_lines').insert([
+      postingBatch.insert('journal_lines', [
         { journal_id: journal.id, line_number: 1, account_id: inventoryAcct.id, description: `Stock purchase — ${form.ref}`, debit: totalCost, credit: 0 },
         { journal_id: journal.id, line_number: 2, account_id: creditAcctId, description: creditAcctLabel, debit: 0, credit: totalCost },
       ])
-      if (jlErr) throw new Error('Journal lines: ' + jlErr.message)
 
       // Update account balances via RPC
-      await Promise.all([
-        supabase.rpc('update_account_balance', { p_account_id: inventoryAcct.id, p_debit: totalCost, p_credit: 0 }),
-        supabase.rpc('update_account_balance', { p_account_id: creditAcctId, p_debit: 0, p_credit: totalCost }),
-      ])
 
       // ─── Create the voucher ─────────────────────────────────────────────
-      const { data: voucher, error: vErr } = await supabase.from('vouchers').insert({
+      const voucher = postingBatch.insert('vouchers', {
         ref: form.ref,
         type: 'purchase',
         posting_date: form.date,
@@ -326,28 +322,14 @@ export default function Purchase({ onNav }: Props) {
         journal_id: journal.id,
         notes: form.notes,
         posted_by: user.full_name,
-      }).select('id').single()
-      if (vErr || !voucher) throw new Error(vErr?.message || 'Voucher insert failed')
+      })
 
       // ─── Stock + ledger ─────────────────────────────────────────────────
       const selectedLoc = locations.find(l => l.code === form.location_code)
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i]
         if (!line.productId) continue
-        const prod = products.find(p => p.id === line.productId)
-        if (!prod) continue
-
-        // Weighted average cost
-        const newQty = prod.qty_on_hand + line.qty
-        const newAvgCost = newQty > 0
-          ? ((prod.qty_on_hand * prod.cost_price) + (line.qty * line.unitCost)) / newQty
-          : line.unitCost
-
-        await supabase.from('products')
-          .update({ qty_on_hand: newQty, cost_price: newAvgCost })
-          .eq('id', line.productId)
-
-        await postLedgerEntry({
+        postingBatch.move({
           product_id: line.productId,
           entry_type: 'purchase',
           document_type: 'purchase',
@@ -358,18 +340,7 @@ export default function Purchase({ onNav }: Props) {
           location: selectedLoc || null,
         })
 
-        // Mirror into product_locations
-        if (selectedLoc) {
-          const { data: pl } = await supabase.from('product_locations')
-            .select('qty_on_hand').eq('product_id', line.productId).eq('location_id', selectedLoc.id).maybeSingle()
-          const newLocQty = (pl?.qty_on_hand ?? 0) + line.qty
-          await supabase.from('product_locations').upsert(
-            { product_id: line.productId, location_id: selectedLoc.id, location_code: selectedLoc.code, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-            { onConflict: 'product_id,location_id' }
-          )
-        }
-
-        await supabase.from('voucher_lines').insert({
+        postingBatch.insert('voucher_lines', {
           voucher_id: voucher.id,
           line_number: i + 1,
           product_id: line.productId,
@@ -383,13 +354,7 @@ export default function Purchase({ onNav }: Props) {
 
       // ─── Supplier-side accounting ────────────────────────────────────────
       if (isCredit) {
-        // Credit purchase: increase supplier balance + create open AP entry
-        if (supplierObj) {
-          await supabase.from('suppliers')
-            .update({ balance_tzs: (supplierObj.balance_tzs || 0) + totalCost })
-            .eq('id', form.supplier)
-        }
-        await supabase.from('vendor_ledger_entries').insert({
+        postingBatch.insert('vendor_ledger_entries', {
           supplier_id: form.supplier,
           posting_date: form.date,
           document_type: 'invoice',
@@ -403,7 +368,7 @@ export default function Purchase({ onNav }: Props) {
         })
       } else {
         // Cash/bank purchase: log a closed entry against the supplier so their statement shows the activity
-        await supabase.from('vendor_ledger_entries').insert({
+        postingBatch.insert('vendor_ledger_entries', {
           supplier_id: form.supplier,
           posting_date: form.date,
           document_type: 'cash_purchase',
@@ -415,6 +380,8 @@ export default function Purchase({ onNav }: Props) {
           journal_id: journal.id,
         })
       }
+
+      await postingBatch.commit()
 
       showToast(
         isCredit

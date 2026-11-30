@@ -1,3 +1,4 @@
+import { StockVoucher } from './stockVoucher'
 // ─── Kit Assembly Posting ──────────────────────────────────────────────────
 // Single source of truth for posting a Kit Assembly voucher. Called by:
 //   * src/pages/vouchers/KitAssembly.tsx  (direct post)
@@ -31,13 +32,10 @@
 //                   value can never move off-book when kit cost has drifted
 //                   from the sum of component costs.
 //
-// Known non-atomicity (same as every voucher in this codebase): steps 3-7 are
-// separate round trips. If a late step fails, earlier steps stay. Errors are
-// surfaced loudly with exact step names so nothing fails silently.
+// The database commits the voucher, bins, movements and journal together.
 // ───────────────────────────────────────────────────────────────────────────
 
 import { supabase } from './supabase'
-import { postLedgerEntries } from './itemLedger'
 import type { LedgerEntryInput } from './itemLedger'
 
 export type KitAssemblyMode = 'assemble' | 'disassemble'
@@ -151,23 +149,23 @@ export async function postKitAssembly(args: KitAssemblyPostArgs): Promise<KitAss
   // ─── 3. Voucher header ───────────────────────────────────────────────────
   const verb = mode === 'assemble' ? 'Assembled' : 'Disassembled'
   const description = `Kit ${mode === 'assemble' ? 'Assembly' : 'Disassembly'} — ${verb} ${kits} x ${kit.name}`
+
+  const postingBatch = new StockVoucher('kit_assembly', { mode })
   let voucherId = args.existingVoucherId
 
   if (voucherId) {
-    const { error: vuErr } = await supabase.from('vouchers')
-      .update({
+    postingBatch.update('vouchers', voucherId, {
         status: 'posted', posted_by: postedBy, posted_at: new Date().toISOString(),
         description, total_amount: totalCost, subtotal: totalCost,
       })
-      .eq('id', voucherId)
-    if (vuErr) return { success: false, error: 'Voucher update: ' + vuErr.message }
+
   } else {
-    const { data: voucher, error: vErr } = await supabase.from('vouchers').insert({
+    const voucher = postingBatch.insert('vouchers', {
       ref, type: 'kit_assembly', posting_date: postingDate,
       description, status: 'posted', posted_by: postedBy,
       notes: notes || null, total_amount: totalCost, subtotal: totalCost,
-    }).select('id').single()
-    if (vErr || !voucher) return { success: false, error: 'Voucher: ' + (vErr?.message || 'insert returned no data') }
+    })
+
     voucherId = voucher.id
   }
 
@@ -188,8 +186,7 @@ export async function postKitAssembly(args: KitAssemblyPostArgs): Promise<KitAss
       unit_cost: l.unitCost, unit_price: 0, subtotal: l.lineCost, total: l.lineCost,
     })),
   ]
-  const { error: vlErr } = await supabase.from('voucher_lines').insert(vLines)
-  if (vlErr) return { success: false, error: 'Voucher lines: ' + vlErr.message }
+  postingBatch.insert('voucher_lines', vLines)
 
   // ─── 5. Item ledger — one atomic batch ───────────────────────────────────
   const ledgerRows: LedgerEntryInput[] = [
@@ -210,46 +207,7 @@ export async function postKitAssembly(args: KitAssemblyPostArgs): Promise<KitAss
       location,
     })),
   ]
-  const ledger = await postLedgerEntries(ledgerRows)
-  if (!ledger.success) return { success: false, error: 'Item ledger: ' + ledger.error }
-
-  // ─── 6. Bin balances. The global-qty trigger recomputes products.qty_on_hand
-  //        from SUM(locations), so products qty is never written directly. ──
-  const now = new Date().toISOString()
-  const upserts = [
-    {
-      product_id: kitProductId, location_id: location.id, location_code: location.code,
-      qty_on_hand: Math.max(0, (binQty.get(kitProductId) ?? 0) + kitSign * kits),
-      last_updated: now,
-    },
-    ...lines.map(l => ({
-      product_id: l.productId, location_id: location.id, location_code: location.code,
-      qty_on_hand: Math.max(0, (binQty.get(l.productId) ?? 0) - kitSign * l.qtyTotal),
-      last_updated: now,
-    })),
-  ]
-  const { error: plErr } = await supabase.from('product_locations')
-    .upsert(upserts, { onConflict: 'product_id,location_id' })
-  if (plErr) return { success: false, error: 'Bin update: ' + plErr.message }
-
-  // ─── 7. Kit weighted-average cost (assembly only). Uses the kit's GLOBAL
-  //        qty BEFORE this posting (read in step 1, before the trigger ran).
-  //        Disassembly leaves both kit and component costs untouched. ───────
-  if (mode === 'assemble' && totalCost > 0) {
-    const beforeQty = Math.max(0, Number(kit.qty_on_hand) || 0)
-    const newCost = beforeQty > 0
-      ? round2((beforeQty * kitCurrentCost + totalCost) / (beforeQty + kits))
-      : kitUnitCost
-    const { error: cErr } = await supabase.from('products')
-      .update({ cost_price: newCost }).eq('id', kitProductId)
-    if (cErr) {
-      return {
-        success: true, voucherId,
-        warning: `${ref} posted and stock moved, but the kit cost update failed (${cErr.message}). Set ${kit.name} cost to ~${newCost} manually in Inventory.`,
-      }
-    }
-  }
-
+  for (const movement of ledgerRows) postingBatch.move(movement)
   // ─── 8. Journal. Assembly is net zero inside 1110 (audit trail only).
   //        Disassembly posts any kit-vs-components value drift to 6850. ─────
   const compValue = totalCost
@@ -259,11 +217,11 @@ export async function postKitAssembly(args: KitAssemblyPostArgs): Promise<KitAss
   if (journalNeeded) {
     const { data: acctData, error: aErr } = await supabase
       .from('accounts').select('id, code').in('code', ['1110', '6850'])
-    if (aErr) return { success: true, voucherId, warning: `${ref} posted and stock moved, but account lookup failed (${aErr.message}) so no journal was written.` }
+    if (aErr) return { success: false, error: aErr.message }
     const inventoryId = acctData?.find(a => a.code === '1110')?.id
     const varianceId = acctData?.find(a => a.code === '6850')?.id
-    if (!inventoryId) return { success: true, voucherId, warning: `${ref} posted and stock moved, but account 1110 was not found so no journal was written.` }
-    if (drift !== 0 && !varianceId) return { success: true, voucherId, warning: `${ref} posted and stock moved, but account 6850 was not found so the disassembly variance journal was not written.` }
+    if (!inventoryId) return { success: false, error: 'Missing account 1110' }
+    if (drift !== 0 && !varianceId) return { success: false, error: 'Missing account 6850' }
 
     const jLines = mode === 'assemble'
       ? [
@@ -280,7 +238,7 @@ export async function postKitAssembly(args: KitAssemblyPostArgs): Promise<KitAss
               : []),
         ]
 
-    const { error: jErr } = await supabase.rpc('post_journal_transaction', {
+    postingBatch.journal({
       p_ref: 'JV-' + ref,
       p_posting_date: postingDate,
       p_description: description,
@@ -291,13 +249,9 @@ export async function postKitAssembly(args: KitAssemblyPostArgs): Promise<KitAss
       p_branch: null,
       p_lines: jLines,
     })
-    if (jErr) {
-      return {
-        success: true, voucherId,
-        warning: `${ref} posted and stock moved, but the journal failed (${jErr.message}). Post JV-${ref} manually via Journal Entry.`,
-      }
-    }
   }
+
+  await postingBatch.commit()
 
   return { success: true, voucherId }
 }

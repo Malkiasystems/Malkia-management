@@ -355,7 +355,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
       .select(`
         *, 
         customers (id, name, whatsapp, crown_points, pregnancy_stage, last_purchase_date, last_purchase_amount, balance),
-        voucher_lines (id, product_id, qty, unit_price, unit_cost, subtotal, total, products (id, sku, name, category, cost_price, selling_price, qty_on_hand))
+        voucher_lines (id, is_referral_giveaway, product_id, qty, unit_price, unit_cost, subtotal, total, products (id, sku, name, category, cost_price, selling_price, qty_on_hand))
       `)
       .eq('id', voucherId)
       .single()
@@ -375,7 +375,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
       // Set lines — recover discountPct from the stored gross/net split.
       // For lines saved before this feature shipped, subtotal === total
       // and discountPct comes back as 0, which is correct.
-      const editLines: SaleLine[] = (voucher.voucher_lines || []).map((l: any) => {
+      const editLines: SaleLine[] = (voucher.voucher_lines || []).filter((l: any) => !l.is_referral_giveaway).map((l: any) => {
         const gross = Number(l.subtotal ?? (l.qty * l.unit_price))
         const net = Number(l.total ?? gross)
         const discountPct = gross > 0 && net < gross

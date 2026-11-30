@@ -1,13 +1,13 @@
+import { StockVoucher } from '../../lib/stockVoucher'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import VoucherPage from '../../components/VoucherPage'
 import { FG } from '../../components/FormHelpers'
 import Toast from '../../components/Toast'
-import { nextRef, insertJournalWithRetry } from '../../lib/refs'
+import { nextRef } from '../../lib/refs'
 import { today, tzs } from '../../lib/utils'
 import { validatePostingDate } from '../../lib/dateValidation'
 import { useAuth } from '../../lib/useAuth'
-import { postLedgerEntry } from '../../lib/itemLedger'
 import { useSettings } from '../../lib/settingsLoader'
 import { checkApprovalRequired, submitForApproval } from '../../lib/useApproval'
 import { useUserLocation } from '../../lib/useUserLocation'
@@ -109,13 +109,14 @@ export default function SalesReturn({ onNav }: Props) {
       const vat = vatEnabled ? Math.round(total * vatRate / (100 + vatRate)) : 0
       const netReturn = total - vat
 
-      const { data: jRaw, error: jErr } = await insertJournalWithRetry({
+      const postingBatch = new StockVoucher('sales_return')
+      const jRaw = postingBatch.insert('journals', {
         ref: 'JV-' + form.ref, posting_date: form.date,
         description: `Sales Return — ${form.customer} — ${form.ref}`,
         journal_type: 'sales_return', source_type: 'sales_return', source_ref: form.ref,
         posted_by: user.full_name, status: 'posted',
       })  
-      if (jErr || !jRaw) throw new Error(jErr?.message || "Journal insert failed")
+
       const j = jRaw
 
       const jLines: any[] = [
@@ -130,12 +131,9 @@ export default function SalesReturn({ onNav }: Props) {
       jLines.push({ journal_id: j.id, line_number: jLines.length + 1, account_id: inventoryId, description: `Stock restored — ${form.ref}`, debit: cogsReversal, credit: 0 })
       jLines.push({ journal_id: j.id, line_number: jLines.length + 1, account_id: cogsId, description: `COGS reversal — ${form.ref}`, debit: 0, credit: cogsReversal })
 
-      const { error: jlErr } = await supabase.from('journal_lines').insert(jLines)
-      if (jlErr) throw new Error(jlErr.message)
+      postingBatch.insert('journal_lines', jLines)
 
-      await Promise.all(jLines.map(l => supabase.rpc('update_account_balance', { p_account_id: l.account_id, p_debit: l.debit, p_credit: l.credit })))
-
-      await supabase.from('vouchers').insert({
+      postingBatch.insert('vouchers', {
         ref: form.ref, type: 'sales_return', posting_date: form.date,
         description: `Sales Return — ${form.customer}`,
         total_amount: total, status: 'posted', journal_id: j.id,
@@ -149,24 +147,15 @@ export default function SalesReturn({ onNav }: Props) {
         if (!line.productId) continue
         const prod = products.find(p => p.id === line.productId)
         if (!prod) continue
-        await supabase.from('products').update({ qty_on_hand: prod.qty_on_hand + line.qty }).eq('id', line.productId)
-        await postLedgerEntry({
+        postingBatch.move({
           product_id: line.productId, entry_type: 'return',
           document_type: 'sales_return', document_ref: form.ref,
           posting_date: form.date, qty: line.qty, cost_amount: line.costPrice * line.qty,
           location: selectedLoc || null,
         })
-        // Mirror the return back into the destination location
-        if (selectedLoc) {
-          const { data: pl } = await supabase.from('product_locations')
-            .select('qty_on_hand').eq('product_id', line.productId).eq('location_id', selectedLoc.id).maybeSingle()
-          const newLocQty = (pl?.qty_on_hand ?? 0) + line.qty
-          await supabase.from('product_locations').upsert(
-            { product_id: line.productId, location_id: selectedLoc.id, location_code: selectedLoc.code, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-            { onConflict: 'product_id,location_id' }
-          )
-        }
       }
+
+      await postingBatch.commit()
 
       showToast(`${form.ref} posted · Dr Sales Returns / Cr Cash · Stock restored · ${tzs(total)}`)
       setTimeout(() => onNav('vouchers'), 1500)
