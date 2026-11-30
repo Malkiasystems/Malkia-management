@@ -33,20 +33,19 @@ export async function bankStatement(account: string, start: string, end: string)
   const rows = []
   let count = 0
   do {
-    const result = await supabase.from('journal_lines')
-      .select('id, created_at, debit, credit, description, journals!inner(ref, posting_date, journal_type, source_ref, status)', { count: 'exact' })
-      .eq('account_id', account).eq('journals.status', 'posted')
-      .gte('journals.posting_date', from).lte('journals.posting_date', end)
+    const result = await supabase.from('posted_bank_statement_lines')
+      .select('id, created_at, posting_date, debit, credit, description, voucher_ref, voucher_type', { count: 'exact' })
+      .eq('account_id', account)
+      .gte('posting_date', from).lte('posting_date', end)
       .order('created_at').order('id').range(rows.length, rows.length + 499)
     if (result.error) throw result.error
     if (result.count === null || (rows.length && result.count !== count)) throw new Error('The ledger changed. Load the statement again.')
     count = result.count
     if (!result.data?.length && rows.length < count) throw new Error('The ledger was only partially loaded. Please retry.')
     for (const line of result.data || []) {
-      const journal = Array.isArray(line.journals) ? line.journals[0] : line.journals
-      rows.push({ id: line.id, created_at: line.created_at, posting_date: journal.posting_date,
+      rows.push({ id: line.id, created_at: line.created_at, posting_date: line.posting_date,
         debit: Number(line.debit), credit: Number(line.credit), description: line.description || '—',
-        voucher_ref: journal.source_ref || journal.ref || '—', voucher_type: journal.journal_type || '' })
+        voucher_ref: line.voucher_ref || '—', voucher_type: line.voucher_type || '' })
     }
   } while (rows.length < count)
   rows.sort((a, b) => a.posting_date.localeCompare(b.posting_date) || a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))
