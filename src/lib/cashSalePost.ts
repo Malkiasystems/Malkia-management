@@ -17,13 +17,9 @@
  */
 
 import { supabase } from './supabase'
-import { statementLine } from './postingGuard'
-import { nextRef, insertJournalWithRetry } from './refs'
 import { today } from './utils'
-import { postLedgerEntry } from './itemLedger'
 import { PAYMENT_METHODS } from './cashSaleTypes'
 import type { DBProduct, SaleLine, SplitLine, PaymentMethod } from './cashSaleTypes'
-import { logBundleSale } from './useBundles'
 import type { Bundle } from './useBundles'
 import { checkReference, learnRefShape } from './refGuard'
 
@@ -157,6 +153,7 @@ function buildReceiptJournalLines(args: {
 // ─── Types ─────────────────────────────────────────────────────────────────
 
 export interface PostParams {
+  requestId?: string
   // Salesperson (hrm_employees.id). Required by the DB trigger to post; may
   // differ from the logged-in user (userName/userId stay the LOGGER).
   salespersonId: string | null
@@ -239,6 +236,7 @@ export interface PostResult {
   success: boolean
   ref?: string
   error?: string
+  replayed?: boolean
   receiptData?: any
   isPOD?: boolean
 }
@@ -249,9 +247,9 @@ export async function postCashSale(params: PostParams): Promise<PostResult> {
   const {
     salespersonId,
     newCustName, waInput, lines, dbProducts, selectedCust, noContact,
-    isPOD, autoReceipt, selectedMethod, isSplit, splitLines, paymentRef, accountMap,
+    isPOD, selectedMethod, isSplit, splitLines, paymentRef, accountMap,
     deliveryAccountId,
-    locationCode, locations, invSettings, userName, userId, appliedBundle,
+    locationCode, invSettings, userName, userId, appliedBundle,
     subtotal, total, crownPoints, deliveryTotal, totalSplitPaid, riderId, riderName, deliveryDestination, upcountryBus, refWarnAccepted,
     customerContext,
     referralCode, referralBenefit,
@@ -264,43 +262,6 @@ export async function postCashSale(params: PostParams): Promise<PostResult> {
   if (!salespersonId) return { success: false, error: 'Select a salesperson before posting' }
   if (lines.every(l => !l.productId)) return { success: false, error: 'Add at least one product' }
 
-  // Stock check — UNCONDITIONAL and location-aware. Previously gated on
-  // invSettings?.block_negative_stock, which meant cash sales could post
-  // unbacked stock during the brief async window before invSettings loaded,
-  // or any time the setting was off. We always block. We also check the
-  // SELECTED location's bin qty (not just the global products.qty_on_hand),
-  // because picking from an empty bin corrupts product_locations and the
-  // cashier may have left the location picker on its default value.
-  const selectedLocForCheck = locations.find(l => l.code === locationCode)
-  if (selectedLocForCheck) {
-    const productIds = lines.filter(l => l.productId).map(l => l.productId)
-    const { data: locStocks } = await supabase
-      .from('product_locations')
-      .select('product_id, qty_on_hand')
-      .eq('location_id', selectedLocForCheck.id)
-      .in('product_id', productIds)
-    const locStockMap = new Map((locStocks || []).map(r => [r.product_id, r.qty_on_hand || 0]))
-
-    for (const line of lines) {
-      if (!line.productId) continue
-      const prod = dbProducts.find(p => p.id === line.productId)
-      if (!prod) continue
-      const locQty = locStockMap.get(line.productId) ?? 0
-      if (locQty < line.qty) {
-        return { success: false, error: `Insufficient stock at ${selectedLocForCheck.code} (${selectedLocForCheck.name}) for ${prod.name}. Available: ${locQty} · Needed: ${line.qty}. Transfer stock first or change location.` }
-      }
-      if (prod.qty_on_hand < line.qty) {
-        return { success: false, error: `Insufficient global stock for ${prod.name}. Available: ${prod.qty_on_hand} units` }
-      }
-    }
-  } else {
-    // No location resolved — fall back to global qty only.
-    for (const line of lines) {
-      if (!line.productId) continue
-      const prod = dbProducts.find(p => p.id === line.productId)
-      if (prod && prod.qty_on_hand < line.qty) return { success: false, error: `Insufficient stock for ${prod.name}. Available: ${prod.qty_on_hand} units` }
-    }
-  }
   if (invSettings?.block_sell_below_cost) {
     for (const line of lines) {
       if (!line.productId || !line.price) continue
@@ -357,29 +318,13 @@ export async function postCashSale(params: PostParams): Promise<PostResult> {
     }
   }
 
-  const ref = await nextRef('cash_sale')
-
   try {
-    // Upsert customer
-    const cleaned = waInput.replace(/[\s+\-()]/g, '')
-    let customerId = selectedCust?.id || null
-
-    let customerCode: string | undefined
-    if (!selectedCust?.id) {
-      const { data: maxCode } = await supabase
-        .from('customers').select('code').like('code', 'CONT-%')
-        .order('code', { ascending: false }).limit(1)
-      const lastNum = maxCode?.[0]?.code ? parseInt(maxCode[0].code.replace('CONT-', '')) || 10000 : 10000
-      customerCode = `CONT-${lastNum + 1}`
-    }
-
     // Build context fields if cashier captured anything this sale.
     // Stage_path null/undefined = nothing captured; leave existing fields as-is.
     const ctxPayload: Record<string, any> = {}
     if (customerContext?.stage_path) {
       // Mark as captured + stamp who/when
       ctxPayload.context_status      = 'captured'
-      ctxPayload.context_captured_at = new Date().toISOString()
       if (userId) ctxPayload.context_captured_by = userId
 
       if (customerContext.stage_path === 'ttc' && customerContext.ttc_duration) {
@@ -389,7 +334,6 @@ export async function postCashSale(params: PostParams): Promise<PostResult> {
       } else if (customerContext.stage_path === 'pregnant' && customerContext.edd) {
         ctxPayload.edd               = customerContext.edd
         ctxPayload.edd_source        = 'first_purchase'
-        ctxPayload.edd_captured_at   = new Date().toISOString()
         ctxPayload.ttc_duration      = null
         ctxPayload.delivery_date     = null
       } else if (customerContext.stage_path === 'postpartum' && customerContext.delivery_date) {
@@ -405,417 +349,52 @@ export async function postCashSale(params: PostParams): Promise<PostResult> {
       }
     }
 
-    if (selectedCust && !cleaned) {
-      // Existing customer with no number (e.g. the anonymous WALKIN row).
-      // A null-whatsapp upsert would INSERT a duplicate (NULLs never conflict),
-      // so update by id instead.
-      const isGuest = (selectedCust as any)?.code === 'WALKIN'
-      const { data: custData } = await supabase.from('customers').update({
-        crown_points: isGuest ? (selectedCust?.crown_points || 0) : (selectedCust?.crown_points || 0) + crownPoints,
-        last_purchase_date: postingDate,
-        last_purchase_amount: subtotal,
-        balance: isPOD ? (selectedCust?.balance || 0) + total : (selectedCust?.balance || 0),
-        ...(noContact && !isGuest ? { no_contact: true } : {}),
-        ...(isGuest ? {} : ctxPayload),
-      }).eq('id', selectedCust.id).select('id').single()
-      if (custData) customerId = custData.id
-    } else {
-      const { data: custData } = await supabase.from('customers').upsert({
-        ...(customerCode ? { code: customerCode } : {}),
-        name: newCustName.trim(), whatsapp: cleaned || null, customer_type: 'cash',
-        segment: 'retail',
-        crown_points: (selectedCust?.crown_points || 0) + crownPoints,
-        last_purchase_date: postingDate,
-        last_purchase_amount: subtotal,
-        balance: isPOD ? (selectedCust?.balance || 0) + total : (selectedCust?.balance || 0),
-        ...(noContact ? { no_contact: true } : {}),
-        ...ctxPayload,
-      }, { onConflict: 'whatsapp' }).select('id').single()
-      if (custData) customerId = custData.id
+    const discount = referralCode && referralBenefit
+      ? Math.min(subtotal + deliveryTotal, referralBenefit.benefit_shape === 'discount_pct'
+        ? Math.round((subtotal + deliveryTotal) * (referralBenefit.benefit_percent || 0) / 100)
+        : referralBenefit.benefit_shape === 'discount_tzs' ? referralBenefit.benefit_amount || 0 : 0)
+      : 0
+    const items = lines.filter(l => l.productId).map(l => ({
+      product_id: l.productId, qty: l.qty, price: l.price, amount: l.amount, gift: false,
+    }))
+    if (referralCode && referralBenefit?.benefit_shape === 'free_item' && referralBenefit.free_product_id) {
+      items.push({ product_id: referralBenefit.free_product_id, qty: 1, price: 0, amount: 0, gift: true })
     }
-
-    // Get accounts
-    const neededCodes = ['4010', '5010', '1110', '1050', '2085', '4040', '5081']
-    const { data: acctData } = await supabase.from('accounts').select('id, code').in('code', neededCodes)
-    const acct = (code: string) => acctData?.find(a => a.code === code)?.id
-    const revenueId = acct('4010'); const cogsId = acct('5010')
-    const inventoryId = acct('1110')
-    const arId = acct('1050'); const delivFloatId = acct('2085') || deliveryAccountId
-    const salesDiscountsId = acct('4040')    // Dr for referral discounts
-    const marketingExpId = acct('5081')      // Dr for referral free items
-    if (!revenueId || !cogsId || !inventoryId) throw new Error('Required accounts not found')
-    // If we collected delivery money but have nowhere to credit it, the
-    // journal will silently go out of balance. Fail loudly instead.
-    if (deliveryTotal > 0 && !delivFloatId) {
-      throw new Error('Delivery & Shipping Float account (2085) not found and no fallback configured. Add it to the Chart of Accounts before posting sales with delivery.')
-    }
-
-    // Build payment label (helper — mirrored on edit path)
-    const paymentLabel = buildPaymentLabel(isSplit, splitLines, currentMethod)
-
-    // Create journal (with retry to handle ref collisions)
-    const { data: journal, error: jErr } = await insertJournalWithRetry({
-      ref: 'JV-' + ref, posting_date: postingDate,
-      description: `Cash Sale — ${newCustName} — ${ref}`,
-      journal_type: 'cash_sale', source_type: 'cash_sale', source_ref: ref,
-      posted_by: userName, status: 'posted',
-    })
-    if (jErr) throw new Error('Journal: ' + jErr.message)
-    if (!journal) throw new Error('Journal: insert returned no data')
-
-    const cogsTotal = lines.reduce((s, l) => {
-      const p = dbProducts.find(p => p.id === l.productId)
-      return s + (p ? p.cost_price * l.qty : 0)
-    }, 0)
-
-    // ─── Referral benefit (applied at till) ────────────────────────────────
-    // Two flavours:
-    //   (a) percent / flat discount → reduces cash collected; Dr 4040 balances
-    //       the gross-revenue credit against the reduced cash debit.
-    //   (b) free item → cash unchanged; freebie leaves inventory at cost,
-    //       full retail cost recognized as marketing expense (Dr 5081 / Cr 1110).
-    // Only one shape is active per sale.
-    let referralDiscountAmount = 0
-    let freebieCost = 0
-    let freebieProductId: string | null = null
-    let freebieProductName = ''
-
-    if (referralBenefit && referralCode) {
-      if (referralBenefit.benefit_shape === 'discount_pct') {
-        // Compute discount LIVE from current subtotal. The benefit_amount on
-        // the validation snapshot may be stale (e.g. validated before items
-        // were added). benefit_percent is the source of truth.
-        const pct = referralBenefit.benefit_percent || 0
-        referralDiscountAmount = Math.min(
-          Math.round((subtotal + deliveryTotal) * pct / 100),
-          subtotal + deliveryTotal
-        )
-      } else if (referralBenefit.benefit_shape === 'discount_tzs') {
-        // Flat TZS — benefit_amount is the configured value (not subtotal-dependent).
-        referralDiscountAmount = Math.min(
-          referralBenefit.benefit_amount || 0,
-          subtotal + deliveryTotal
-        )
-      } else if (referralBenefit.benefit_shape === 'free_item' && referralBenefit.free_product_id) {
-        freebieProductId = referralBenefit.free_product_id
-        freebieProductName = referralBenefit.free_product_name || ''
-        // Look up the freebie's cost. If it's not in dbProducts (because the
-        // cashier didn't add it as a line), fetch it directly.
-        const fromList = dbProducts.find(p => p.id === freebieProductId)
-        if (fromList) {
-          freebieCost = fromList.cost_price
-        } else {
-          const { data: prod } = await supabase
-            .from('products')
-            .select('cost')
-            .eq('id', freebieProductId)
-            .maybeSingle()
-          freebieCost = Number((prod as any)?.cost ?? 0)
-        }
+    const primaryPaid = isSplit ? total - totalSplitPaid : total
+    const payments = isPOD ? [] : [
+      ...(primaryPaid > 0 ? [{ account_id: accountMap[currentMethod.accountCode], amount: primaryPaid, label: currentMethod.label + (paymentRef ? ' · ' + paymentRef : '') }] : []),
+      ...(isSplit ? splitLines.filter(l => l.amount > 0).map(l => ({
+        account_id: l.accountId, amount: l.amount, label: (PAYMENT_METHODS.find(m => m.id === l.methodId)?.label || l.methodId) + (l.ref ? ' · ' + l.ref : ''),
+      })) : []),
+    ]
+    const notes = [
+      deliveryTotal > 0 ? `Delivery: TZS ${deliveryTotal.toLocaleString()}` : '',
+      deliveryDestination ? 'To: ' + deliveryDestination : '', upcountryBus ? 'Bus: ' + upcountryBus : '',
+      riderName ? 'Rider: ' + riderName : '', refOverrideNote, currentMethod.id === 'pos' ? 'POS Card payment' : '',
+      paymentRef ? 'Ref: ' + paymentRef : '',
+    ].filter(Boolean).join(' · ')
+    const { data: posted, error } = await supabase.rpc('post_cash_sale', { p: {
+      request_id: params.requestId || crypto.randomUUID(), date: postingDate, customer_name: newCustName.trim(),
+      customer_id: selectedCust?.id || null, phone: waInput.replace(/[\s+\-()]/g, ''), points: crownPoints,
+      no_contact: !!noContact, context: ctxPayload, salesperson_id: salespersonId, location_code: locationCode,
+      subtotal, total, posted_by: userName, discount, pod: isPOD, lines: items, payments,
+      payment_label: buildPaymentLabel(isSplit, splitLines, currentMethod),
+      payment_split: buildPaymentSplit(isSplit, total, totalSplitPaid, splitLines, currentMethod),
+      deposit_account_id: !isPOD && currentMethod.showRef ? accountMap[currentMethod.accountCode] : null,
+      payment_ref: paymentRef || null, ref_override: !!refWarnAccepted, delivery_fee: deliveryTotal,
+      delivery_account_id: deliveryAccountId || null, rider_id: riderId || null, rider_name: riderName || null,
+      destination: deliveryDestination || null, bus: upcountryBus || null, notes, bundle_id: appliedBundle?.id || null,
+      referral_code: referralBenefit ? referralCode || null : null, referral_shape: referralBenefit?.benefit_shape || null,
+    } })
+    if (error || !posted?.ref) throw new Error(error?.message || 'Could not confirm the sale. Retry this same sale.')
+    const ref: string = posted.ref
+    if (!posted.replayed && !isPOD) {
+      if (!isSplit && currentMethod.showRef && accountMap[currentMethod.accountCode] && paymentRef.trim()) {
+        learnRefShape(accountMap[currentMethod.accountCode], paymentRef.trim())
       }
-    }
-
-    // Build journal lines using the shared helper
-    const { lines: receiptLines, nextLineNumber } = buildReceiptJournalLines({
-      journalId: journal.id, startLineNumber: 1,
-      isPOD, autoReceipt, isSplit,
-      total, totalSplitPaid, splitLines, currentMethod,
-      accountMap, paymentRef,
-      custName: newCustName, ref,
-      deliveryTotal, delivFloatId, arId,
-    })
-
-    const jLines: any[] = [...receiptLines]
-    let ln = nextLineNumber
-    jLines.push({ journal_id: journal.id, line_number: ln++, account_id: revenueId, description: `Sales — ${ref}`, debit: 0, credit: subtotal })
-    jLines.push({ journal_id: journal.id, line_number: ln++, account_id: cogsId, description: `COGS — ${ref}`, debit: cogsTotal, credit: 0 })
-    jLines.push({ journal_id: journal.id, line_number: ln++, account_id: inventoryId, description: `Inventory out — ${ref}`, debit: 0, credit: cogsTotal })
-    if (deliveryTotal > 0 && delivFloatId) {
-      jLines.push({ journal_id: journal.id, line_number: ln++, account_id: delivFloatId, description: `Delivery float — ${ref}`, debit: 0, credit: deliveryTotal })
-    }
-
-    // Referral discount line (Dr 4040 Sales Discounts).
-    // The cash debit was already reduced by referralDiscountAmount (because
-    // `total` came in reduced); this 4040 debit re-balances the journal
-    // against the gross revenue credit. Net P&L effect: revenue stays at
-    // gross, the discount shows as a contra-revenue line — Joe can report
-    // "how much did the referral program cost us this month?" cleanly.
-    if (referralDiscountAmount > 0) {
-      if (!salesDiscountsId) {
-        throw new Error('Sales Discounts account (4040) not found in Chart of Accounts')
-      }
-      jLines.push({
-        journal_id: journal.id, line_number: ln++, account_id: salesDiscountsId,
-        description: `Referral discount — ${ref}`,
-        debit: referralDiscountAmount, credit: 0,
+      supabase.rpc('schedule_feedback_followups', { p_voucher_id: posted.voucher_id }).then(({ error }) => {
+        if (error) console.warn('schedule_feedback_followups failed:', error.message)
       })
-    }
-
-    // Free-item giveaway: freebie left inventory; full cost expensed as
-    // marketing. Does NOT touch revenue (nothing was sold).
-    //   Dr 5081 Marketing Expense (cost)
-    //   Cr 1110 Inventory          (cost)
-    if (freebieCost > 0) {
-      if (!marketingExpId) {
-        throw new Error('Sample & Marketing Expense account (5081) not found')
-      }
-      jLines.push({
-        journal_id: journal.id, line_number: ln++, account_id: marketingExpId,
-        description: `Referral giveaway: ${freebieProductName} — ${ref}`,
-        debit: freebieCost, credit: 0,
-      })
-      jLines.push({
-        journal_id: journal.id, line_number: ln++, account_id: inventoryId,
-        description: `Giveaway out: ${freebieProductName} — ${ref}`,
-        debit: 0, credit: freebieCost,
-      })
-    }
-
-    const { error: jlErr } = await supabase.from('journal_lines').insert(jLines)
-    if (jlErr) throw new Error('Journal lines: ' + jlErr.message)
-
-    await Promise.all(jLines.map(l => supabase.rpc('update_account_balance', { p_account_id: l.account_id, p_debit: l.debit, p_credit: l.credit })))
-
-    // Build payment split (helper — mirrored on edit path)
-    const paymentSplitData = buildPaymentSplit(isSplit, total, totalSplitPaid, splitLines, currentMethod)
-
-    // Create voucher
-    const { data: voucher, error: vErr } = await supabase.from('vouchers').insert({
-      ref, type: 'cash_sale', posting_date: postingDate,
-      salesperson_id: salespersonId,
-      description: `Cash Sale — ${newCustName}`,
-      subtotal, total_amount: total,
-      status: isPOD ? 'draft' : 'posted', branch: 'DSM HQ',
-      customer_id: customerId, journal_id: journal.id,
-      // Ref guard: the primary receiving account keys the duplicate
-      // index and format profile. Split payments key on the primary
-      // method's account; per-split-line guarding is a future step.
-      deposit_account_id: (!isPOD && currentMethod.showRef) ? (accountMap[currentMethod.accountCode] || null) : null,
-      // Rider settlement + reorder trail (28 Sep): who carries it, the fee
-      // collected for them, and WHERE it goes (town destination or
-      // upcountry bus) — all queryable columns, not notes prose.
-      rider_id: riderId || null,
-      rider_name: (riderName || '').trim() || null,
-      delivery_fee: deliveryTotal || 0,
-      delivery_destination: (deliveryDestination || '').trim() || null,
-      upcountry_bus: (upcountryBus || '').trim() || null,
-      payment_method: paymentLabel,
-      payment_split: paymentSplitData,
-      notes: [
-        deliveryTotal > 0 ? `Delivery: TZS ${deliveryTotal.toLocaleString()}` : '',
-        (deliveryDestination || '').trim() ? `To: ${(deliveryDestination || '').trim()}` : '',
-        (upcountryBus || '').trim() ? `Bus: ${(upcountryBus || '').trim()}` : '',
-        (riderName || '').trim() ? `Rider: ${(riderName || '').trim()}` : '',
-        refOverrideNote,
-        currentMethod.id === 'pos' ? 'POS Card payment' : '',
-        paymentRef ? `Ref: ${paymentRef}` : ''
-      ].filter(Boolean).join(' · ') || null,
-      posted_by: userName,
-    }).select('id').single()
-    if (vErr) throw new Error('Voucher: ' + vErr.message)
-    if (!isPOD && !isSplit && currentMethod.showRef && paymentRef.trim()) {
-      const learnAcct = accountMap[currentMethod.accountCode]
-      if (learnAcct) learnRefShape(learnAcct, paymentRef.trim())
-    }
-
-    // Voucher lines + stock (atomic deduction prevents overselling)
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]; if (!line.productId) continue
-      const prod = dbProducts.find(p => p.id === line.productId); if (!prod) continue
-      // subtotal = qty × unit_price (gross, before line discount)
-      // total    = line.amount (net, after line discount)
-      // The split between the two columns is what tells reports how much
-      // discount was given — `subtotal - total`.
-      const grossLineAmount = line.qty * line.price
-      await supabase.from('voucher_lines').insert({
-        voucher_id: voucher.id,
-        line_number: i + 1,
-        product_id: line.productId,
-        description: line.name,
-        qty: line.qty,
-        unit_cost: prod.cost_price,
-        unit_price: line.price,
-        subtotal: grossLineAmount,
-        total: line.amount,
-      })
-
-      // Atomic stock deduction — if another cashier grabbed the last unit, this fails safely
-      if (invSettings?.block_negative_stock) {
-        const { error: stockErr } = await supabase.rpc('deduct_stock', { p_product_id: line.productId, p_qty: line.qty })
-        if (stockErr) throw new Error(`Insufficient stock for ${prod.name}. Another sale may have just taken the last unit(s).`)
-      } else {
-        // Allow negative stock — just deduct
-        await supabase.rpc('deduct_stock_allow_negative', { p_product_id: line.productId, p_qty: line.qty })
-      }
-
-      const locObj = locations.find(l => l.code === locationCode)
-      await postLedgerEntry({
-        product_id: line.productId, entry_type: 'sale',
-        document_type: 'cash_sale', document_ref: ref,
-        posting_date: postingDate, qty: -line.qty,
-        cost_amount: prod.cost_price * line.qty,
-        location: locObj || null,
-      })
-      if (locObj) {
-        // Decrement THIS LOCATION's own qty — read it fresh, subtract this sale's qty.
-        // Previously this code read the global products.qty_on_hand after the RPC ran
-        // and wrote that as the location qty, which corrupted multi-location stock
-        // (selling location's qty would inherit the global total). The product_locations
-        // trigger will recompute products.qty_on_hand = SUM(locations) after this upsert,
-        // so global stays in sync automatically.
-        const { data: existingLoc } = await supabase.from('product_locations')
-          .select('qty_on_hand').eq('product_id', line.productId).eq('location_id', locObj.id).maybeSingle()
-        const newLocQty = Math.max(0, (existingLoc?.qty_on_hand ?? 0) - line.qty)
-        await supabase.from('product_locations').upsert(
-          { product_id: line.productId, location_id: locObj.id, location_code: locationCode, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-          { onConflict: 'product_id,location_id' }
-        )
-      }
-    }
-
-    // ─── Freebie voucher line (Malkia Ambassador free-item benefit) ────────
-    // The freebie isn't in `lines` (cashier didn't add it; the system did).
-    // We insert it as a special voucher_line with is_referral_giveaway=true,
-    // price=0 (so it doesn't inflate revenue), and deduct stock atomically.
-    if (freebieProductId && freebieCost > 0) {
-      await supabase.from('voucher_lines').insert({
-        voucher_id: voucher.id,
-        line_number: lines.length + 1,
-        product_id: freebieProductId,
-        description: `[FREE] ${freebieProductName}`,
-        qty: 1,
-        unit_cost: freebieCost,
-        unit_price: 0,
-        subtotal: 0,
-        total: 0,
-        is_referral_giveaway: true,
-      })
-
-      // Atomic stock deduction for the freebie
-      const { error: stockErr } = await supabase.rpc('deduct_stock_allow_negative', {
-        p_product_id: freebieProductId, p_qty: 1
-      })
-      if (stockErr) {
-        console.warn('Freebie stock deduction failed:', stockErr.message)
-      }
-
-      // Ledger entry so stock-movement reports see the giveaway
-      const locObj = locations.find(l => l.code === locationCode)
-      await postLedgerEntry({
-        product_id: freebieProductId, entry_type: 'sale',
-        document_type: 'cash_sale', document_ref: ref,
-        posting_date: postingDate, qty: -1,
-        cost_amount: freebieCost,
-        location: locObj || null,
-      })
-      if (locObj) {
-        const { data: existingLoc } = await supabase.from('product_locations')
-          .select('qty_on_hand').eq('product_id', freebieProductId).eq('location_id', locObj.id).maybeSingle()
-        const newLocQty = Math.max(0, (existingLoc?.qty_on_hand ?? 0) - 1)
-        await supabase.from('product_locations').upsert(
-          { product_id: freebieProductId, location_id: locObj.id, location_code: locationCode, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-          { onConflict: 'product_id,location_id' }
-        )
-      }
-    }
-
-    if (isPOD && customerId && arId) {
-      await statementLine(supabase.from('customer_ledger_entries').insert({ customer_id: customerId, posting_date: postingDate, document_type: 'invoice', document_ref: ref, description: `POD — ${newCustName}`, amount: total, remaining_amount: total, is_open: true, journal_id: journal.id }), { ref, what: "its line on the customer's statement" })
-    }
-
-    // AUTO-CREATE BANK RECEIPT VOUCHER for non-cash payments
-    if (!isPOD && autoReceipt && currentMethod.id !== 'cash') {
-      try {
-        const receiptRef = await nextRef('cash_receipt')
-        let bankAccountId = accountMap[currentMethod.accountCode]
-        if (!bankAccountId) {
-          const { data: bankAcct } = await supabase.from('accounts').select('id').eq('code', currentMethod.accountCode).single()
-          bankAccountId = bankAcct?.id
-        }
-        // The auto receipt was built for a clearing-account flow where deposit
-        // bank and payment-method account DIFFER. In this chart of accounts
-        // they are the same account by construction, so the journal it posted
-        // was Dr X / Cr X on one account: net zero, two ghost rows on every
-        // statement, and doubled gross in/out on the Banks tiles. Posting it
-        // is only meaningful between two distinct accounts, so it is gated,
-        // not removed: configure a clearing account and it comes back to life.
-        const receiptCreditAcctId = accountMap[currentMethod.accountCode]
-        if (bankAccountId && receiptCreditAcctId && bankAccountId !== receiptCreditAcctId) {
-          const { data: receiptJournal, error: rjErr } = await insertJournalWithRetry({
-            ref: 'JV-' + receiptRef, posting_date: postingDate,
-            description: `Auto Bank Receipt — ${currentMethod.label} — ${ref}`,
-            journal_type: 'cash_receipt', source_type: 'cash_sale', source_ref: ref,
-            posted_by: userName, status: 'posted',
-          })
-
-          if (rjErr) {
-            console.error('Receipt journal error:', rjErr)
-          } else if (receiptJournal) {
-            const receiptJLines: any[] = []
-            const lineAmount = isSplit ? total - totalSplitPaid : total
-            receiptJLines.push({ journal_id: receiptJournal.id, line_number: 1, account_id: bankAccountId, description: `${currentMethod.label}${paymentRef ? ' · ' + paymentRef : ''} — From ${ref}`, debit: lineAmount, credit: 0 })
-            receiptJLines.push({ journal_id: receiptJournal.id, line_number: 2, account_id: receiptCreditAcctId, description: `Deposit received — ${ref}`, debit: 0, credit: lineAmount })
-            const { error: rjlErr } = await supabase.from('journal_lines').insert(receiptJLines)
-            if (!rjlErr) {
-              await Promise.all(receiptJLines.map(l => supabase.rpc('update_account_balance', { p_account_id: l.account_id, p_debit: l.debit, p_credit: l.credit })))
-              await supabase.from('vouchers').insert({
-                ref: receiptRef, type: 'cash_receipt', posting_date: postingDate,
-                description: `Auto Receipt — ${currentMethod.label} — ${ref}`,
-                subtotal: lineAmount, total_amount: lineAmount,
-                status: 'posted', branch: 'DSM HQ',
-                customer_id: customerId || null, journal_id: receiptJournal.id,
-                payment_method: currentMethod.label,
-                notes: `Auto-created from ${ref}${paymentRef ? ' · Ref: ' + paymentRef : ''}`,
-                posted_by: userName,
-              })
-            }
-          }
-        }
-      } catch (err: any) {
-        console.error('Auto-receipt creation failed:', err)
-      }
-    }
-
-    // Log bundle sale for analytics
-    if (appliedBundle && voucher) {
-      logBundleSale({
-        bundleId: appliedBundle.id, voucherId: voucher.id, voucherRef: ref,
-        customerId, customerName: newCustName,
-        bundlePrice: appliedBundle.bundle_price, individualTotal: appliedBundle.individual_total,
-        soldBy: userName, postingDate,
-      }).catch(err => console.error('Bundle sale log failed:', err))
-    }
-
-    // Schedule feedback follow-ups. Fire-and-forget — a scheduling failure
-    // must never break a posted sale. The RPC respects stage_paused and
-    // is idempotent (won't double-schedule for the same lines).
-    if (!isPOD && customerId) {
-      supabase.rpc('schedule_feedback_followups', { p_voucher_id: voucher.id })
-        .then(({ error }) => {
-          if (error) console.warn('schedule_feedback_followups failed:', error.message)
-        })
-    }
-
-    // ─── Record the referral use (atomic finalization) ─────────────────────
-    // Calls record_referral_use which: locks the referrer row, increments
-    // uses_count (with cap re-check), inserts the referrals row as 'credited',
-    // stamps voucher.referral_id, and awards Crown points to the referrer.
-    // We await because we want the result back for the receipt + because if
-    // the cap was just hit by a concurrent cashier, we still want to log.
-    if (!isPOD && customerId && referralCode && referralBenefit) {
-      try {
-        const { data: refId, error: refErr } = await supabase.rpc('record_referral_use', {
-          p_code:           referralCode,
-          p_referee_id:     customerId,
-          p_voucher_id:     voucher.id,
-          p_benefit_amount: referralDiscountAmount || freebieCost || 0,
-          p_benefit_shape:  referralBenefit.benefit_shape,
-        })
-        if (refErr) console.warn('record_referral_use failed:', refErr.message)
-        else if (!refId) console.warn('record_referral_use returned NULL (cap reached or code invalidated mid-sale)')
-      } catch (err) {
-        console.warn('record_referral_use threw:', err)
-      }
     }
 
     // Build receipt data
@@ -825,7 +404,7 @@ export async function postCashSale(params: PostParams): Promise<PostResult> {
         description: `Cash Sale — ${newCustName}`,
         total_amount: total, subtotal,
         payment_method: currentMethod.label, notes: '', posted_by: userName,
-        customer_id: selectedCust ? selectedCust.id : null,
+        customer_id: posted.customer_id,
         customers: selectedCust ? { name: selectedCust.name, whatsapp: selectedCust.whatsapp, pregnancy_stage: selectedCust.pregnancy_stage, crown_points: (selectedCust.crown_points || 0) + crownPoints } : { name: newCustName, whatsapp: waInput, pregnancy_stage: '', crown_points: crownPoints },
         voucher_lines: lines.filter(l => l.productId).map(l => {
           const prod = dbProducts.find(p => p.id === l.productId)
@@ -840,7 +419,7 @@ export async function postCashSale(params: PostParams): Promise<PostResult> {
           }
         }),
       }
-      return { success: true, ref, receiptData, isPOD: false }
+      return { success: true, replayed: posted.replayed, ref, receiptData, isPOD: false }
     }
 
     return { success: true, ref, isPOD: true }

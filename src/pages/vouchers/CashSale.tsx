@@ -65,6 +65,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
   const userLoc = useUserLocation()
 
   // Customer
+  const requestId = useRef<string>(crypto.randomUUID())
   const [waInput, setWaInput] = useState('')
   const [newCustName, setNewCustName] = useState('')
   const [custResults, setCustResults] = useState<DBCustomer[]>([])
@@ -218,6 +219,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
 
   // ─── Draft persistence ──────────────────────────────────────────────────
   type CashSaleDraft = {
+    requestId?: string
     waInput: string
     newCustName: string
     selectedCust: DBCustomer | null
@@ -241,6 +243,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
   const resumeDraft = () => {
     if (!availableDraft) return
     setWaInput(availableDraft.waInput)
+    requestId.current = availableDraft.requestId || crypto.randomUUID()
     setNewCustName(availableDraft.newCustName)
     setSelectedCust(availableDraft.selectedCust)
     setLines(availableDraft.lines)
@@ -333,6 +336,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
       lines.some(l => l.productId || l.qty !== 1 || l.price > 0)
     if (!hasAnything) return
     saveDraft({
+      requestId: requestId.current,
       waInput, newCustName, selectedCust, lines,
       selectedMethod, isSplit, splitLines, tendered, paymentRef, isPOD,
       showDelivery, townDelivery, upcountryShipping, locationCode,
@@ -615,6 +619,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => { setToast(msg); setToastType(type) }
 
   const resetForm = () => {
+    requestId.current = crypto.randomUUID()
     setWaInput(''); setNewCustName(''); setSelectedCust(null); setNoContactChk(false)
     setLines([{ productId: '', name: '', qty: 1, price: 0, discountPct: 0, amount: 0 }])
     setSelectedMethod('cash'); setIsSplit(false); setSplitLines([])
@@ -732,6 +737,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
 
     setPosting(true)
     const saleArgs = {
+      requestId: requestId.current, noContact: noContactChk,
       salespersonId: salespersonId || null,
       newCustName, waInput, lines, dbProducts, selectedCust,
       isPOD, autoReceipt, selectedMethod, isSplit, splitLines, paymentRef, accountMap,
@@ -781,7 +787,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
       // left with nothing. Outside a 24h window both are rejected by Twilio
       // until the Meta template is approved — logged as 'failed', by design.
       const waPhone = result.receiptData.customers?.whatsapp
-      if (waPhone) {
+      if (waPhone && !result.replayed) {
         const rd = result.receiptData
         sendWhatsAppRisitiPdf(result.ref || rd.ref)
           .then(() => setWaSent(true))

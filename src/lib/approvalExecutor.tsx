@@ -665,7 +665,7 @@ async function executeCashSale(c: ExecuteContext): Promise<ExecutorResult> {
   }
 
   // Re-post the sale — same code path as the cashier-driven create.
-  const result = await postCashSale({ ...p.params, userName: c.executedByName })
+  const result = await postCashSale({ ...p.params, requestId: p.params.requestId || c.referenceId, userName: c.executedByName })
 
   if (!result.success) {
     return { success: false, error: result.error || 'Cash sale post failed on approval' }
