@@ -1,3 +1,4 @@
+import { StockVoucher } from '../../lib/stockVoucher'
 // ─── Internal Use Voucher ───────────────────────────────────────────────────
 // Records products taken off the shelf for internal use — samples given to
 // midwives/influencers, own use by founders/staff, damaged/expired stock,
@@ -22,9 +23,8 @@ import VoucherPage from '../../components/VoucherPage'
 import { FG } from '../../components/FormHelpers'
 import Toast from '../../components/Toast'
 import DraftBanner from '../../components/DraftBanner'
-import { nextRef, insertJournalWithRetry } from '../../lib/refs'
+import { nextRef } from '../../lib/refs'
 import { today, tzs, getPostedBy } from '../../lib/utils'
-import { postLedgerEntry } from '../../lib/itemLedger'
 import { useVoucherDraft } from '../../lib/useVoucherDraft'
 import { useCategories } from '../../lib/useCategories'
 import { validatePostingDate } from '../../lib/dateValidation'
@@ -276,7 +276,7 @@ export default function InternalUse({ onNav }: Props) {
         form: {
           date: form.date,
           ref: form.ref,
-          category: form.category,
+          category: form.category, temporary: form.temporary,
           takenBy: form.takenBy,
           takenByOther: form.takenByOther,
           recipient: form.recipient,
@@ -394,7 +394,9 @@ export default function InternalUse({ onNav }: Props) {
       if (!inventoryAccId) throw new Error('Inventory account (1110) not found.')
 
       // 1. Journal header
-      const { data: journal, error: jErr } = await insertJournalWithRetry({
+
+      const postingBatch = new StockVoucher('internal_use')
+      const journal = postingBatch.insert('journals', {
         ref: 'JV-' + form.ref,
         posting_date: form.date,
         description: `Internal Use — ${activeCategory.label} — ${resolvedTakenBy}`,
@@ -404,11 +406,10 @@ export default function InternalUse({ onNav }: Props) {
         posted_by: getPostedBy(),
         status: 'posted',
       })
-      if (jErr || !journal) throw new Error(jErr?.message || 'Journal insert failed')
 
       // 2. Journal lines (2-line: Dr expense, Cr inventory)
       const descPrefix = `Internal use · ${activeCategory.label} · ${resolvedTakenBy}`
-      const { error: jlErr } = await supabase.from('journal_lines').insert([
+      postingBatch.insert('journal_lines', [
         {
           journal_id: journal.id, line_number: 1,
           account_id: expenseAccId,
@@ -422,15 +423,9 @@ export default function InternalUse({ onNav }: Props) {
           debit: 0, credit: total,
         },
       ])
-      if (jlErr) throw new Error('Journal lines: ' + jlErr.message)
-
-      await Promise.all([
-        supabase.rpc('update_account_balance', { p_account_id: expenseAccId, p_debit: total, p_credit: 0 }),
-        supabase.rpc('update_account_balance', { p_account_id: inventoryAccId, p_debit: 0, p_credit: total }),
-      ])
 
       // 3. Voucher row
-      const { data: voucher, error: vErr } = await supabase.from('vouchers').insert({
+      const voucher = postingBatch.insert('vouchers', {
         ref: form.ref,
         type: 'internal_use',
         posting_date: form.date,
@@ -441,8 +436,7 @@ export default function InternalUse({ onNav }: Props) {
         journal_id: journal.id,
         notes: form.notes || null,
         posted_by: getPostedBy(),
-      }).select('id').single()
-      if (vErr) throw new Error('Voucher insert: ' + vErr.message)
+      })
 
       // 4. Lines + stock deduction + item ledger
       const selectedLoc = locations.find(l => l.code === form.locationCode)
@@ -452,21 +446,14 @@ export default function InternalUse({ onNav }: Props) {
         const prod = products.find(p => p.id === line.productId)
         if (!prod) continue
 
-        await supabase.from('voucher_lines').insert({
+        postingBatch.insert('voucher_lines', {
           voucher_id: voucher!.id, line_number: i + 1, product_id: line.productId,
           description: line.name, qty: line.qty, unit_cost: line.unitCost,
           unit_price: line.unitCost,    // for internal use, "unit price" = cost
           subtotal: line.amount, total: line.amount,
         })
 
-        // Deduct stock — uses the RPC if present, otherwise falls back to
-        // a straight update. Either way, stock goes down by line.qty.
-        await supabase.rpc('deduct_stock_allow_negative', {
-          p_product_id: prod.id,
-          p_qty: line.qty,
-        })
-
-        await postLedgerEntry({
+        postingBatch.move({
           product_id: line.productId,
           entry_type: 'internal_use',
           document_type: 'internal_use',
@@ -477,19 +464,6 @@ export default function InternalUse({ onNav }: Props) {
           location: selectedLoc || null,
         })
 
-        // Decrement THIS LOCATION's qty so per-location stock stays accurate.
-        // The product_locations trigger then recomputes products.qty_on_hand
-        // = SUM(all locations), keeping global in sync. Without this, every
-        // direct-post internal use silently caused drift.
-        if (selectedLoc) {
-          const { data: existingLoc } = await supabase.from('product_locations')
-            .select('qty_on_hand').eq('product_id', line.productId).eq('location_id', selectedLoc.id).maybeSingle()
-          const newLocQty = Math.max(0, (existingLoc?.qty_on_hand ?? 0) - line.qty)
-          await supabase.from('product_locations').upsert(
-            { product_id: line.productId, location_id: selectedLoc.id, location_code: selectedLoc.code, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-            { onConflict: 'product_id,location_id' }
-          )
-        }
       }
 
       // Temporary/returnable IU — record each line as an outstanding loan so it
@@ -503,10 +477,12 @@ export default function InternalUse({ onNav }: Props) {
           expense_account_id: expenseAccId, inventory_account_id: inventoryAccId,
           status: 'outstanding', issued_by_name: getPostedBy(), issued_at: form.date,
         }))
-        if (loanRows.length) await supabase.from('iu_loans').insert(loanRows).then(() => {}, () => {})
+        if (loanRows.length) postingBatch.insert('iu_loans', loanRows)
       }
 
+      await postingBatch.commit()
       clearDraft()
+
       showToast(`${form.ref} posted · Dr ${activeCategory.accountCode} ${activeCategory.label} · Cr 1110 Inventory · ${tzs(total)}`)
       setTimeout(() => resetForm(), 900)
     } catch (err: any) {

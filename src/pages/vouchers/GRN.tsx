@@ -1,12 +1,12 @@
+import { StockVoucher } from '../../lib/stockVoucher'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import VoucherPage from '../../components/VoucherPage'
 import { FG } from '../../components/FormHelpers'
 import Toast from '../../components/Toast'
 import DraftBanner from '../../components/DraftBanner'
-import { nextRef, insertJournalWithRetry } from '../../lib/refs'
+import { nextRef } from '../../lib/refs'
 import { today, tzs } from '../../lib/utils'
-import { postLedgerEntry } from '../../lib/itemLedger'
 import { useVoucherDraft } from '../../lib/useVoucherDraft'
 import { useUserLocation } from '../../lib/useUserLocation'
 import type { Page } from '../../lib/types'
@@ -122,13 +122,15 @@ export default function GRN({ onNav }: Props) {
 
     try {
       // Get account IDs
+
+      const postingBatch = new StockVoucher('grn')
       const { data: acctData } = await supabase.from('accounts').select('id, code').in('code', ['1110', '1121'])
       const inventoryAcctId = acctData?.find(a => a.code === '1110')?.id
       const grnInterimAcctId = acctData?.find(a => a.code === '1121')?.id
       if (!inventoryAcctId || !grnInterimAcctId) throw new Error('Inventory accounts not found. Check Chart of Accounts.')
 
       // Create journal: Dr Inventory / Cr GRN Interim
-      const { data: journalRaw, error: jErr } = await insertJournalWithRetry({
+      const journalRaw = postingBatch.insert('journals', {
         ref: 'JV-' + form.ref,
         posting_date: form.date,
         description: `GRN — ${suppliers.find(s => s.id === form.supplier)?.name} — ${form.ref}`,
@@ -138,23 +140,18 @@ export default function GRN({ onNav }: Props) {
         posted_by: form.receivedBy,
         status: 'posted',
       })  
-      if (jErr || !journalRaw) throw new Error(jErr?.message || "Journal insert failed")
+
       const journal = journalRaw
 
-      const { error: jlErr } = await supabase.from('journal_lines').insert([
+      postingBatch.insert('journal_lines', [
         { journal_id: journal.id, line_number: 1, account_id: inventoryAcctId, description: `Stock received — ${form.ref}`, debit: totalCost, credit: 0 },
         { journal_id: journal.id, line_number: 2, account_id: grnInterimAcctId, description: `GRN Interim — ${form.ref}`, debit: 0, credit: totalCost },
       ])
-      if (jlErr) throw new Error('Journal lines: ' + jlErr.message)
 
       // Update account balances
-      await Promise.all([
-        supabase.rpc('update_account_balance', { p_account_id: inventoryAcctId, p_debit: totalCost, p_credit: 0 }),
-        supabase.rpc('update_account_balance', { p_account_id: grnInterimAcctId, p_debit: 0, p_credit: totalCost }),
-      ])
 
       // Create voucher
-      const { data: voucher, error: vErr } = await supabase.from('vouchers').insert({
+      const voucher = postingBatch.insert('vouchers', {
         ref: form.ref,
         type: 'grn',
         posting_date: form.date,
@@ -165,23 +162,13 @@ export default function GRN({ onNav }: Props) {
         journal_id: journal.id,
         notes: form.notes,
         posted_by: form.receivedBy,
-      }).select('id').single()
-      if (vErr || !voucher) throw new Error(vErr?.message || 'Voucher insert failed')
+      })
 
       // Update stock quantities and item ledger
       const selectedLoc = locations.find(l => l.code === form.location_code)
       for (const line of lines) {
         if (!line.productId) continue
-        const prod = products.find(p => p.id === line.productId)
-        if (!prod) continue
-
-        // Recalculate average cost
-        const newQty = prod.qty_on_hand + line.qty
-        const newAvgCost = ((prod.qty_on_hand * prod.cost_price) + (line.qty * line.unitCost)) / newQty
-
-        await supabase.from('products').update({ qty_on_hand: newQty, cost_price: newAvgCost }).eq('id', line.productId)
-
-        await postLedgerEntry({
+        postingBatch.move({
           product_id: line.productId,
           entry_type: 'purchase',
           document_type: 'grn',
@@ -192,18 +179,7 @@ export default function GRN({ onNav }: Props) {
           location: selectedLoc || null,
         })
 
-        // Mirror the receipt into product_locations so the warehouse balance reflects GRN
-        if (selectedLoc) {
-          const { data: pl } = await supabase.from('product_locations')
-            .select('qty_on_hand').eq('product_id', line.productId).eq('location_id', selectedLoc.id).maybeSingle()
-          const newLocQty = (pl?.qty_on_hand ?? 0) + line.qty
-          await supabase.from('product_locations').upsert(
-            { product_id: line.productId, location_id: selectedLoc.id, location_code: selectedLoc.code, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-            { onConflict: 'product_id,location_id' }
-          )
-        }
-
-        await supabase.from('voucher_lines').insert({
+        postingBatch.insert('voucher_lines', {
           voucher_id: voucher.id,
           line_number: lines.indexOf(line) + 1,
           product_id: line.productId,
@@ -213,6 +189,8 @@ export default function GRN({ onNav }: Props) {
           total: line.amount,
         })
       }
+
+      await postingBatch.commit()
 
       showToast(`${form.ref} posted · Dr Inventory / Cr GRN Interim · Stock updated · Avg cost recalculated`)
       clearDraft()

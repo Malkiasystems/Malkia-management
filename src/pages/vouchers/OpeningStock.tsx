@@ -1,11 +1,11 @@
-import { insertJournalWithRetry } from '../../lib/refs'
+import { StockVoucher } from '../../lib/stockVoucher'
+import { nextRef } from '../../lib/refs'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import VoucherPage from '../../components/VoucherPage'
 import { FG } from '../../components/FormHelpers'
 import Toast from '../../components/Toast'
 import { today, tzs, getPostedBy } from '../../lib/utils'
-import { postLedgerEntry } from '../../lib/itemLedger'
 import { useUserLocation } from '../../lib/useUserLocation'
 import type { Page } from '../../lib/types'
 
@@ -21,13 +21,15 @@ export default function OpeningStock({ onNav }: Props) {
   const [, setProducts] = useState<{id:string;sku:string;name:string;cost_price:number;qty_on_hand:number}[]>([])
   const [alreadyPosted, setAlreadyPosted] = useState(false)
   const [lines, setLines] = useState<OSLine[]>([{ productId: '', name: '', qty: 0, cost: 0, amount: 0 }])
-  const [form, setForm] = useState({ date: today(), ref: 'OST-10-????', notes: '', locationCode: '' })
+  const [form, setForm] = useState({ date: today(), ref: '', notes: '', locationCode: '' })
   const [locations, setLocations] = useState<StockLocation[]>([])
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
 
   useEffect(() => { loadData() }, [])
 
   const loadData = async () => {
+    const ref = await nextRef('opening_stock')
+    setForm(f => ({ ...f, ref }))
     const [{ data: prods }, { count }, { data: locs }] = await Promise.all([
       supabase.from('products').select('id, sku, name, cost_price, qty_on_hand').eq('is_active', true).order('name'),
       supabase.from('vouchers').select('*', { count: 'exact', head: true }).eq('type', 'opening_stock'),
@@ -35,7 +37,7 @@ export default function OpeningStock({ onNav }: Props) {
     ])
     if (prods) {
       setProducts(prods)
-      setLines(prods.map(p => ({ productId: p.id, name: p.name, qty: p.qty_on_hand || 0, cost: p.cost_price, amount: (p.qty_on_hand || 0) * p.cost_price })))
+      setLines(prods.map(p => ({ productId: p.id, name: p.name, qty: 0, cost: p.cost_price, amount: 0 })))
     }
     if (locs && locs.length > 0) {
       setLocations(locs)
@@ -67,33 +69,29 @@ export default function OpeningStock({ onNav }: Props) {
     }
     setPosting(true)
     try {
+
+      const postingBatch = new StockVoucher('opening_stock')
       const { data: acctData } = await supabase.from('accounts').select('id, code').in('code', ['1110', '3040'])
       const inventoryId = acctData?.find(a => a.code === '1110')?.id
       const equityId = acctData?.find(a => a.code === '3040')?.id
       if (!inventoryId || !equityId) throw new Error('Inventory (1110) or Opening Stock Equity (3040) account not found')
 
-      const { data: jRaw, error: jErr } = await insertJournalWithRetry({
+      const jRaw = postingBatch.insert('journals', {
         ref: 'JV-' + form.ref, posting_date: form.date,
         description: `Opening Stock — ${form.ref} — Total: ${tzs(total)}`,
         journal_type: 'opening_stock', source_type: 'opening_stock', source_ref: form.ref,
         posted_by: getPostedBy(), status: 'posted',
       })  
-      if (jErr || !jRaw) throw new Error(jErr?.message || "Journal insert failed")
+
       const j = jRaw
 
       const jLines = [
         { journal_id: j.id, line_number: 1, account_id: inventoryId, description: `Opening inventory — ${form.ref}`, debit: total, credit: 0 },
         { journal_id: j.id, line_number: 2, account_id: equityId, description: `Opening stock equity — ${form.ref}`, debit: 0, credit: total },
       ]
-      const { error: jlErr } = await supabase.from('journal_lines').insert(jLines)
-      if (jlErr) throw new Error(jlErr.message)
+      postingBatch.insert('journal_lines', jLines)
 
-      await Promise.all([
-        supabase.rpc('update_account_balance', { p_account_id: inventoryId, p_debit: total, p_credit: 0 }),
-        supabase.rpc('update_account_balance', { p_account_id: equityId, p_debit: 0, p_credit: total }),
-      ])
-
-      await supabase.from('vouchers').insert({
+      postingBatch.insert('vouchers', {
         ref: form.ref, type: 'opening_stock', posting_date: form.date,
         description: `Opening Stock — ${lines.filter(l => l.qty > 0).length} products — ${tzs(total)}`,
         total_amount: total, status: 'posted', journal_id: j.id,
@@ -104,21 +102,15 @@ export default function OpeningStock({ onNav }: Props) {
       const selectedLoc = locations.find(l => l.code === form.locationCode)
       for (const line of lines) {
         if (!line.productId || !line.qty) continue
-        await supabase.from('products').update({ qty_on_hand: line.qty, cost_price: line.cost }).eq('id', line.productId)
-        await postLedgerEntry({
+        postingBatch.move({
           product_id: line.productId, entry_type: 'opening_stock',
           document_type: 'opening_stock', document_ref: form.ref,
           posting_date: form.date, qty: line.qty, cost_amount: line.amount,
           location: selectedLoc || null,
         })
-        // Mirror the opening stock into product_locations so location filters work
-        if (selectedLoc) {
-          await supabase.from('product_locations').upsert(
-            { product_id: line.productId, location_id: selectedLoc.id, location_code: selectedLoc.code, qty_on_hand: line.qty, last_updated: new Date().toISOString() },
-            { onConflict: 'product_id,location_id' }
-          )
-        }
       }
+
+      await postingBatch.commit()
 
       showToast(`${form.ref} posted · ${lines.filter(l=>l.qty>0).length} products · Total value: ${tzs(total)}`)
       setAlreadyPosted(true)

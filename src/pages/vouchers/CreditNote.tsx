@@ -1,14 +1,13 @@
+import { StockVoucher } from '../../lib/stockVoucher'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
-import { statementLine } from '../../lib/postingGuard'
 import VoucherPage from '../../components/VoucherPage'
 import { FG } from '../../components/FormHelpers'
 import Toast from '../../components/Toast'
-import { nextRef, insertJournalWithRetry } from '../../lib/refs'
+import { nextRef } from '../../lib/refs'
 import { today, tzs } from '../../lib/utils'
 import { validatePostingDate } from '../../lib/dateValidation'
 import { useAuth } from '../../lib/useAuth'
-import { postLedgerEntry } from '../../lib/itemLedger'
 import { checkApprovalRequired, submitForApproval } from '../../lib/useApproval'
 import { useUserLocation } from '../../lib/useUserLocation'
 import type { Page } from '../../lib/types'
@@ -368,13 +367,15 @@ export default function CreditNote({ onNav }: Props) {
       if (!revenueId || !arId) throw new Error('Revenue (4010) or AR (1050) account not found in Chart of Accounts')
 
       // ── CREATE JOURNAL ───────────────────
-      const { data: jRaw, error: jErr } = await insertJournalWithRetry({
+
+      const postingBatch = new StockVoucher('credit_note')
+      const jRaw = postingBatch.insert('journals', {
         ref: 'JV-' + form.ref, posting_date: form.date,
         description: `Credit Note — ${customerName} — ${form.ref}`,
         journal_type: 'credit_note', source_type: 'credit_note', source_ref: form.ref,
         posted_by: userName, status: 'posted',
       })  
-      if (jErr || !jRaw) throw new Error(jErr?.message || "Journal insert failed")
+
       const j = jRaw
 
       // ── JOURNAL LINES ────────────────────
@@ -457,24 +458,19 @@ export default function CreditNote({ onNav }: Props) {
         jLines.push({ journal_id: j.id, line_number: ln++, account_id: cogsId, description: `COGS reversal — ${form.ref}`, debit: 0, credit: creditCOGS })
       }
 
-      const { error: jlErr } = await supabase.from('journal_lines').insert(jLines)
-      if (jlErr) throw new Error(jlErr.message)
+      postingBatch.insert('journal_lines', jLines)
 
       // ── UPDATE ACCOUNT BALANCES ──────────
-      await Promise.all(jLines.map(l =>
-        supabase.rpc('update_account_balance', { p_account_id: l.account_id, p_debit: l.debit, p_credit: l.credit })
-      ))
 
       // ── CREATE VOUCHER ───────────────────
-      const { data: voucher, error: vErr } = await supabase.from('vouchers').insert({
+      const voucher = postingBatch.insert('vouchers', {
         ref: form.ref, type: 'credit_note', posting_date: form.date,
         description: `Credit Note — ${customerName}`,
         total_amount: amount, status: 'posted', journal_id: j.id,
         customer_id: customerId,
         notes: [form.reason, original?.ref ? `Orig: ${original.ref}` : '', form.notes].filter(Boolean).join(' · '),
         posted_by: userName,
-      }).select('id').single()
-      if (vErr) throw new Error(vErr.message)
+      })
 
       // ── VOUCHER LINES ────────────────────
       if (selectedLines.length > 0 && voucher) {
@@ -483,7 +479,7 @@ export default function CreditNote({ onNav }: Props) {
           description: l.name, qty: l.creditQty, unit_cost: l.unitCost,
           unit_price: l.unitPrice, subtotal: l.amount, total: l.amount,
         }))
-        await supabase.from('voucher_lines').insert(vlInserts)
+        postingBatch.insert('voucher_lines', vlInserts)
       }
 
       // ── CUSTOMER LEDGER ENTRY ────────────
@@ -496,19 +492,19 @@ export default function CreditNote({ onNav }: Props) {
       // it doesn't affect balance calculations.
       if (customerId) {
         if (creditLegPosted) {
-          await statementLine(supabase.from('customer_ledger_entries').insert({
+          postingBatch.insert('customer_ledger_entries', {
             customer_id: customerId, posting_date: form.date,
             document_type: 'credit_note', document_ref: form.ref,
             description: `Credit Note (cash refund) — ${form.reason} — ${tzs(amount)} refunded to bank/cash`,
             amount: 0, remaining_amount: 0, is_open: false, journal_id: j.id,
-          }), { ref: form.ref, what: "its line on the customer's statement" })
+          })
         } else {
-          await statementLine(supabase.from('customer_ledger_entries').insert({
+          postingBatch.insert('customer_ledger_entries', {
             customer_id: customerId, posting_date: form.date,
             document_type: 'credit_note', document_ref: form.ref,
             description: `Credit Note — ${form.reason}`,
             amount: -amount, remaining_amount: -amount, is_open: true, journal_id: j.id,
-          }), { ref: form.ref, what: "its line on the customer's statement" })
+          })
         }
       }
 
@@ -517,29 +513,16 @@ export default function CreditNote({ onNav }: Props) {
         const selectedLoc = locations.find(l => l.code === locationCode)
         for (const line of selectedLines) {
           if (!line.productId || line.creditQty <= 0) continue
-          // Get current stock
-          const { data: prod } = await supabase.from('products').select('qty_on_hand').eq('id', line.productId).single()
-          if (prod) {
-            await supabase.from('products').update({ qty_on_hand: (prod.qty_on_hand || 0) + line.creditQty }).eq('id', line.productId)
-            await postLedgerEntry({
+            postingBatch.move({
               product_id: line.productId, entry_type: 'return',
               document_type: 'credit_note', document_ref: form.ref,
               posting_date: form.date, qty: line.creditQty, cost_amount: line.unitCost * line.creditQty,
               location: selectedLoc || null,
             })
-            // Mirror back into product_locations so the return lands in the right warehouse
-            if (selectedLoc) {
-              const { data: pl } = await supabase.from('product_locations')
-                .select('qty_on_hand').eq('product_id', line.productId).eq('location_id', selectedLoc.id).maybeSingle()
-              const newLocQty = (pl?.qty_on_hand ?? 0) + line.creditQty
-              await supabase.from('product_locations').upsert(
-                { product_id: line.productId, location_id: selectedLoc.id, location_code: selectedLoc.code, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-                { onConflict: 'product_id,location_id' }
-              )
-            }
-          }
         }
       }
+
+      await postingBatch.commit()
 
       const journalDesc = creditLegPosted
         ? `Dr Revenue (4010) / Cr Cash/Bank (refund) — ${original?.ref} reversed`

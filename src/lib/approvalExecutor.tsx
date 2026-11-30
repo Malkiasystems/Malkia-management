@@ -1,3 +1,4 @@
+import { StockVoucher } from './stockVoucher'
 // ════════════════════════════════════════════════════════════════════════════
 // approvalExecutor.ts
 // When an approval_request is approved, the RPC returns the snapshot payload.
@@ -14,9 +15,7 @@
 // ════════════════════════════════════════════════════════════════════════════
 
 import { supabase } from './supabase'
-import { statementLine } from './postingGuard'
 import { insertJournalWithRetry } from './refs'
-import { postLedgerEntry } from './itemLedger'
 import { markRequestExecuted } from './useApproval'
 import { postKitAssembly } from './kitAssemblyPost'
 import type { KitAssemblyMode } from './kitAssemblyPost'
@@ -64,7 +63,7 @@ async function executeInternalUse(c: ExecuteContext): Promise<ExecutorResult> {
     form: {
       date: string; ref: string; category: string;
       takenBy: string; takenByOther?: string;
-      recipient?: string; locationCode: string; notes?: string;
+      recipient?: string; locationCode: string; notes?: string; temporary?: boolean;
     }
     lines: Array<{ productId: string; name: string; qty: number; unitCost: number; amount: number }>
     accountCode: string              // the expense account for this category
@@ -90,7 +89,9 @@ async function executeInternalUse(c: ExecuteContext): Promise<ExecutorResult> {
   }
 
   // 1. Journal header
-  const { data: journal, error: jErr } = await insertJournalWithRetry({
+
+  const postingBatch = new StockVoucher('internal_use')
+  const journal = postingBatch.insert('journals', {
     ref: 'JV-' + p.form.ref,
     posting_date: p.form.date,
     description: `Internal Use — ${p.categoryLabel} — ${resolvedTakenBy}`,
@@ -100,11 +101,10 @@ async function executeInternalUse(c: ExecuteContext): Promise<ExecutorResult> {
     posted_by: c.executedByName,
     status: 'posted',
   })
-  if (jErr || !journal) return { success: false, error: 'Journal: ' + (jErr?.message || 'unknown') }
 
   // 2. Journal lines
   const descPrefix = `Internal use · ${p.categoryLabel} · ${resolvedTakenBy}`
-  const { error: jlErr } = await supabase.from('journal_lines').insert([
+  postingBatch.insert('journal_lines', [
     { journal_id: journal.id, line_number: 1, account_id: expenseAccId,
       description: descPrefix + (p.form.recipient ? ` · ${p.form.recipient}` : ''),
       debit: p.total, credit: 0 },
@@ -112,27 +112,17 @@ async function executeInternalUse(c: ExecuteContext): Promise<ExecutorResult> {
       description: `Inventory out · ${p.form.ref}`,
       debit: 0, credit: p.total },
   ])
-  if (jlErr) return { success: false, error: 'Journal lines: ' + jlErr.message }
 
   // 3. Balance updates
-  await Promise.all([
-    supabase.rpc('update_account_balance', { p_account_id: expenseAccId, p_debit: p.total, p_credit: 0 }),
-    supabase.rpc('update_account_balance', { p_account_id: inventoryAccId, p_debit: 0, p_credit: p.total }),
-  ])
 
   // 4. Flip voucher from pending_approval → posted
-  const { error: vuErr } = await supabase
-    .from('vouchers')
-    .update({
+  postingBatch.update('vouchers', c.referenceId, {
       status: 'posted',
       journal_id: journal.id,
       posted_by: c.executedByName,
       posted_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
-    .eq('id', c.referenceId)
-
-  if (vuErr) return { success: false, error: 'Voucher update: ' + vuErr.message }
 
   // 5. Ledger entries + stock decrement
   // Resolve the location UUID for the ledger (table stores location_id)
@@ -149,7 +139,7 @@ async function executeInternalUse(c: ExecuteContext): Promise<ExecutorResult> {
   for (const ln of p.lines) {
     if (!ln.productId || ln.qty <= 0) continue
 
-    await postLedgerEntry({
+    postingBatch.move({
       product_id: ln.productId,
       entry_type: 'internal_use',
       document_type: 'internal_use',
@@ -160,17 +150,17 @@ async function executeInternalUse(c: ExecuteContext): Promise<ExecutorResult> {
       location: locRow,
     })
 
-    // Decrement THIS LOCATION's qty. The product_locations trigger then
-    // recomputes products.qty_on_hand = SUM(all locations), keeping global
-    // in sync. Drift becomes structurally impossible.
-    const { data: existingLoc } = await supabase.from('product_locations')
-      .select('qty_on_hand').eq('product_id', ln.productId).eq('location_id', locRow.id).maybeSingle()
-    const newLocQty = Math.max(0, (existingLoc?.qty_on_hand ?? 0) - ln.qty)
-    await supabase.from('product_locations').upsert(
-      { product_id: ln.productId, location_id: locRow.id, location_code: locRow.code, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-      { onConflict: 'product_id,location_id' }
-    )
   }
+
+  if (p.form.temporary) {
+    postingBatch.insert('iu_loans', p.lines.filter(ln => ln.productId && ln.qty > 0).map(ln => ({
+      voucher_id: c.referenceId, ref: p.form.ref, product_id: ln.productId, product_name: ln.name,
+      location_id: locRow.id, location_code: locRow.code, unit_cost: ln.unitCost, qty_issued: ln.qty,
+      expense_account_id: expenseAccId, inventory_account_id: inventoryAccId, status: 'outstanding',
+      issued_by_name: c.executedByName, issued_at: p.form.date,
+    })))
+  }
+  await postingBatch.commit()
 
   return { success: true, voucherId: c.referenceId }
 }
@@ -178,25 +168,26 @@ async function executeInternalUse(c: ExecuteContext): Promise<ExecutorResult> {
 // Stock Adjustment — uses the StockAdjustment voucher's shape
 async function executeStockAdjustment(c: ExecuteContext): Promise<ExecutorResult> {
   const p = c.payload as {
-    form: { date: string; ref: string; type: 'increase' | 'decrease'; reason: string; notes?: string; locationCode: string }
+    form: { date: string; ref: string; type: 'increase' | 'decrease' | 'writeoff'; reason: string; notes?: string; locationCode: string }
     lines: Array<{ productId: string; qty: number; unitCost: number; amount: number }>
     total: number
   }
 
-  // Accounts: 1110 Inventory vs 5099 Inventory Adjustment
+  const counterCode = p.form.type === 'writeoff' ? '5082' : '6850'
   const { data: acctData, error: aErr } = await supabase
-    .from('accounts').select('id, code').in('code', ['1110', '5099'])
+    .from('accounts').select('id, code').in('code', ['1110', counterCode])
   if (aErr) return { success: false, error: 'Account lookup: ' + aErr.message }
   const invAcc = acctData?.find(a => a.code === '1110')?.id
-  const adjAcc = acctData?.find(a => a.code === '5099')?.id
-  if (!invAcc || !adjAcc) return { success: false, error: 'Account 1110 or 5099 missing' }
+  const adjAcc = acctData?.find(a => a.code === counterCode)?.id
+  if (!invAcc || !adjAcc) return { success: false, error: `Account 1110 or ${counterCode} missing` }
 
   // type=increase → Dr Inventory, Cr Adjustment (unusual; usually opening)
   // type=decrease → Dr Adjustment, Cr Inventory (write-off)
   const dr = p.form.type === 'increase' ? invAcc : adjAcc
   const cr = p.form.type === 'increase' ? adjAcc : invAcc
 
-  const { data: journal, error: jErr } = await insertJournalWithRetry({
+  const postingBatch = new StockVoucher('stock_adjustment')
+  const journal = postingBatch.insert('journals', {
     ref: 'JV-' + p.form.ref,
     posting_date: p.form.date,
     description: `Stock Adjustment — ${p.form.type} — ${p.form.reason}`,
@@ -206,22 +197,13 @@ async function executeStockAdjustment(c: ExecuteContext): Promise<ExecutorResult
     posted_by: c.executedByName,
     status: 'posted',
   })
-  if (jErr || !journal) return { success: false, error: 'Journal: ' + (jErr?.message || 'unknown') }
 
-  const { error: jlErr } = await supabase.from('journal_lines').insert([
+  postingBatch.insert('journal_lines', [
     { journal_id: journal.id, line_number: 1, account_id: dr, description: `Stock adj ${p.form.type}`, debit: p.total, credit: 0 },
     { journal_id: journal.id, line_number: 2, account_id: cr, description: `Stock adj ${p.form.type}`, debit: 0, credit: p.total },
   ])
-  if (jlErr) return { success: false, error: 'Journal lines: ' + jlErr.message }
 
-  await Promise.all([
-    supabase.rpc('update_account_balance', { p_account_id: dr, p_debit: p.total, p_credit: 0 }),
-    supabase.rpc('update_account_balance', { p_account_id: cr, p_debit: 0, p_credit: p.total }),
-  ])
-
-  await supabase.from('vouchers')
-    .update({ status: 'posted', journal_id: journal.id, posted_by: c.executedByName, posted_at: new Date().toISOString() })
-    .eq('id', c.referenceId)
+  postingBatch.update('vouchers', c.referenceId, { status: 'posted', journal_id: journal.id, posted_by: c.executedByName, posted_at: new Date().toISOString() })
 
   // Apply stock changes via ledger
   const { data: locRow } = await supabase.from('stock_locations')
@@ -236,9 +218,9 @@ async function executeStockAdjustment(c: ExecuteContext): Promise<ExecutorResult
   for (const ln of p.lines) {
     if (!ln.productId) continue
 
-    await postLedgerEntry({
+    postingBatch.move({
       product_id: ln.productId,
-      entry_type: sign > 0 ? 'positive_adjustment' : 'negative_adjustment',
+      entry_type: p.form.type === 'writeoff' ? 'write_off' : sign > 0 ? 'positive_adjustment' : 'negative_adjustment',
       document_type: 'stock_adjustment',
       document_ref: p.form.ref,
       posting_date: p.form.date,
@@ -247,16 +229,9 @@ async function executeStockAdjustment(c: ExecuteContext): Promise<ExecutorResult
       location: locRow,
     })
 
-    // Apply the qty change to THIS LOCATION. The product_locations trigger
-    // then recomputes products.qty_on_hand = SUM(all locations).
-    const { data: existingLoc } = await supabase.from('product_locations')
-      .select('qty_on_hand').eq('product_id', ln.productId).eq('location_id', locRow.id).maybeSingle()
-    const newLocQty = Math.max(0, (existingLoc?.qty_on_hand ?? 0) + (sign * ln.qty))
-    await supabase.from('product_locations').upsert(
-      { product_id: ln.productId, location_id: locRow.id, location_code: locRow.code, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-      { onConflict: 'product_id,location_id' }
-    )
   }
+
+  await postingBatch.commit()
 
   return { success: true, voucherId: c.referenceId }
 }
@@ -444,7 +419,9 @@ async function executeCreditNote(c: ExecuteContext): Promise<ExecutorResult> {
   if (!counterId) return { success: false, error: 'AR (1050) or Cash (1100) account missing' }
 
   // Journal header
-  const { data: journal, error: jErr } = await insertJournalWithRetry({
+
+  const postingBatch = new StockVoucher('credit_note')
+  const journal = postingBatch.insert('journals', {
     ref: 'JV-' + p.form.ref,
     posting_date: p.form.date,
     description: `Credit Note — ${p.customerName} — ${p.form.ref}`,
@@ -454,7 +431,6 @@ async function executeCreditNote(c: ExecuteContext): Promise<ExecutorResult> {
     posted_by: c.executedByName,
     status: 'posted',
   })
-  if (jErr || !journal) return { success: false, error: 'Journal: ' + (jErr?.message || 'unknown') }
 
   // Journal lines
   const jLines: any[] = []
@@ -473,53 +449,41 @@ async function executeCreditNote(c: ExecuteContext): Promise<ExecutorResult> {
       description: `COGS reversal — ${p.form.ref}`, debit: 0, credit: p.creditCOGS! })
   }
 
-  const { error: jlErr } = await supabase.from('journal_lines').insert(jLines)
-  if (jlErr) return { success: false, error: 'Journal lines: ' + jlErr.message }
-
-  await Promise.all(jLines.map(l =>
-    supabase.rpc('update_account_balance', { p_account_id: l.account_id, p_debit: l.debit, p_credit: l.credit })
-  ))
+  postingBatch.insert('journal_lines', jLines)
 
   // Flip voucher from pending → posted
-  await supabase.from('vouchers')
-    .update({
+  postingBatch.update('vouchers', c.referenceId, {
       status: 'posted', journal_id: journal.id, posted_by: c.executedByName,
       posted_at: new Date().toISOString(),
     })
-    .eq('id', c.referenceId)
 
   // Customer ledger entry
   if (p.customerId) {
-    await statementLine(supabase.from('customer_ledger_entries').insert({
+    postingBatch.insert('customer_ledger_entries', {
       customer_id: p.customerId, posting_date: p.form.date,
       document_type: 'credit_note', document_ref: p.form.ref,
       description: `Credit Note — ${p.form.reason}`,
       amount: -p.amount, remaining_amount: -p.amount, is_open: true, journal_id: journal.id,
-    }), { ref: p.form.ref, what: "its line on the customer's statement" })
+    })
   }
 
   // Restore stock if returned
-  if (doRestore && p.lines && p.locationCode) {
+  if (p.hasInventory && p.restoreStock && p.lines) {
     const { data: locRow } = await supabase.from('stock_locations')
       .select('id, code').eq('code', p.locationCode).maybeSingle()
 
     for (const line of p.lines) {
       if (!line.productId || line.creditQty <= 0) continue
-      const { data: prod } = await supabase.from('products')
-        .select('qty_on_hand').eq('id', line.productId).single()
-      if (prod) {
-        await supabase.from('products')
-          .update({ qty_on_hand: (prod.qty_on_hand || 0) + line.creditQty })
-          .eq('id', line.productId)
-        await postLedgerEntry({
+        postingBatch.move({
           product_id: line.productId, entry_type: 'return',
           document_type: 'credit_note', document_ref: p.form.ref,
           posting_date: p.form.date, qty: line.creditQty, cost_amount: line.unitCost * line.creditQty,
           location: locRow || null,
         })
-      }
     }
   }
+
+  await postingBatch.commit()
 
   return { success: true, voucherId: c.referenceId }
 }
@@ -558,7 +522,8 @@ async function executeSalesReturn(c: ExecuteContext): Promise<ExecutorResult> {
   const vat = vatEnabled ? Math.round(p.total * vatRate / (100 + vatRate)) : 0
   const netReturn = p.total - vat
 
-  const { data: journal, error: jErr } = await insertJournalWithRetry({
+  const postingBatch = new StockVoucher('sales_return')
+  const journal = postingBatch.insert('journals', {
     ref: 'JV-' + p.form.ref,
     posting_date: p.form.date,
     description: `Sales Return — ${p.form.customer} — ${p.form.ref}`,
@@ -568,7 +533,6 @@ async function executeSalesReturn(c: ExecuteContext): Promise<ExecutorResult> {
     posted_by: c.executedByName,
     status: 'posted',
   })
-  if (jErr || !journal) return { success: false, error: 'Journal: ' + (jErr?.message || 'unknown') }
 
   const jLines: any[] = [
     { journal_id: journal.id, line_number: 1, account_id: returnsId!,
@@ -587,20 +551,13 @@ async function executeSalesReturn(c: ExecuteContext): Promise<ExecutorResult> {
   jLines.push({ journal_id: journal.id, line_number: jLines.length + 1, account_id: cogsId!,
     description: `COGS reversal — ${p.form.ref}`, debit: 0, credit: p.cogsReversal })
 
-  const { error: jlErr } = await supabase.from('journal_lines').insert(jLines)
-  if (jlErr) return { success: false, error: 'Journal lines: ' + jlErr.message }
-
-  await Promise.all(jLines.map(l =>
-    supabase.rpc('update_account_balance', { p_account_id: l.account_id, p_debit: l.debit, p_credit: l.credit })
-  ))
+  postingBatch.insert('journal_lines', jLines)
 
   // Flip voucher
-  await supabase.from('vouchers')
-    .update({
+  postingBatch.update('vouchers', c.referenceId, {
       status: 'posted', journal_id: journal.id, posted_by: c.executedByName,
       posted_at: new Date().toISOString(),
     })
-    .eq('id', c.referenceId)
 
   // Restore stock — same as CreditNote
   const { data: locRow } = await supabase.from('stock_locations')
@@ -608,29 +565,15 @@ async function executeSalesReturn(c: ExecuteContext): Promise<ExecutorResult> {
 
   for (const line of p.lines) {
     if (!line.productId) continue
-    const { data: prod } = await supabase.from('products')
-      .select('qty_on_hand').eq('id', line.productId).single()
-    if (prod) {
-      await supabase.from('products')
-        .update({ qty_on_hand: (prod.qty_on_hand || 0) + line.qty })
-        .eq('id', line.productId)
-      await postLedgerEntry({
+      postingBatch.move({
         product_id: line.productId, entry_type: 'return',
         document_type: 'sales_return', document_ref: p.form.ref,
         posting_date: p.form.date, qty: line.qty, cost_amount: line.costPrice * line.qty,
         location: locRow || null,
       })
-      if (locRow) {
-        const { data: pl } = await supabase.from('product_locations')
-          .select('qty_on_hand').eq('product_id', line.productId).eq('location_id', locRow.id).maybeSingle()
-        const newLocQty = (pl?.qty_on_hand ?? 0) + line.qty
-        await supabase.from('product_locations').upsert(
-          { product_id: line.productId, location_id: locRow.id, location_code: locRow.code, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-          { onConflict: 'product_id,location_id' }
-        )
-      }
-    }
   }
+
+  await postingBatch.commit()
 
   return { success: true, voucherId: c.referenceId }
 }

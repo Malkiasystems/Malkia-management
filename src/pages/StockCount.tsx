@@ -1,3 +1,4 @@
+import { StockVoucher } from '../lib/stockVoucher'
 // ════════════════════════════════════════════════════════════════════════════
 // StockCount.tsx
 // Physical stock count / verification. Create a count (all items, or only items
@@ -10,7 +11,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/useAuth'
-import { postLedgerEntry } from '../lib/itemLedger'
 import { renderElementToPdfBlob } from '../lib/customerDocuments'
 import type { Page } from '../lib/types'
 
@@ -143,6 +143,8 @@ export default function StockCount({ onNav: _onNav }: Props) {
       // Settling a count moves stock, so it must move the accounts too. This
       // page had no journal code at all, which is part of why account 1110
       // drifted away from the stock module. Resolve the accounts up front and
+
+      const postingBatch = new StockVoucher('stock_count')
       // fail here rather than halfway through the loop with stock already
       // changed and nothing in the ledger.
       const { data: acctData } = await supabase.from('accounts').select('id, code').in('code', ['1110', '6850'])
@@ -154,9 +156,7 @@ export default function StockCount({ onNav: _onNav }: Props) {
       for (const l of disc) {
         const qtyChange = (l.counted_qty as number) - l.system_qty
         const cost = Math.abs(qtyChange) * (l.unit_cost || 0)
-        const { data: prod } = await supabase.from('products').select('qty_on_hand').eq('id', l.product_id).maybeSingle()
-        await supabase.from('products').update({ qty_on_hand: (prod?.qty_on_hand ?? 0) + qtyChange }).eq('id', l.product_id)
-        await postLedgerEntry({
+        postingBatch.move({
           product_id: l.product_id, entry_type: qtyChange > 0 ? 'positive_adjustment' : 'negative_adjustment',
           document_type: 'stock_adjustment', document_ref: active.ref || 'count', posting_date: iso(new Date()),
           qty: qtyChange, cost_amount: cost, location: loc ? { id: loc.id, code: loc.code } : null,
@@ -168,7 +168,7 @@ export default function StockCount({ onNav: _onNav }: Props) {
         // journal would be a meaningless 0/0 entry. A zero-cost product is a
         // data gap to fix on the product record itself.
         if (cost > 0) {
-          const { error: jErr } = await supabase.rpc('post_journal_transaction', {
+          postingBatch.journal({
             p_ref: 'JV-' + (active.ref || 'COUNT') + '-' + l.id.slice(0, 8),
             p_posting_date: iso(new Date()),
             p_description: `Stock count variance — ${l.product_name || 'product'} — ${active.ref || ''}`,
@@ -187,18 +187,14 @@ export default function StockCount({ onNav: _onNav }: Props) {
                   { account_id: inventoryId, description: `Inventory reduced — ${l.product_name || ''}`, debit: 0, credit: cost },
                 ],
           })
-          if (jErr) throw new Error('Journal: ' + jErr.message)
+
         }
 
-        if (loc) {
-          const { data: pl } = await supabase.from('product_locations').select('qty_on_hand').eq('product_id', l.product_id).eq('location_id', loc.id).maybeSingle()
-          await supabase.from('product_locations').upsert(
-            { product_id: l.product_id, location_id: loc.id, location_code: loc.code, qty_on_hand: Math.max(0, (pl?.qty_on_hand ?? 0) + qtyChange), last_updated: new Date().toISOString() },
-            { onConflict: 'product_id,location_id' })
-        }
-        await supabase.from('stock_count_lines').update({ settled: true }).eq('id', l.id)
+        postingBatch.update('stock_count_lines', l.id, { settled: true }, { settled: false, counted_qty: l.counted_qty })
       }
-      await supabase.from('stock_counts').update({ status: 'settled', settled_at: new Date().toISOString(), settled_by_name: user?.full_name || null }).eq('id', active.id)
+      postingBatch.update('stock_counts', active.id, { status: 'settled', settled_at: new Date().toISOString(), settled_by_name: user?.full_name || null }, { status: active.status })
+      await postingBatch.commit()
+
       setBusy(false)
       flash(`Settled ${disc.length} discrepancies — stock and accounts both updated`)
       setLines(prev => prev.map(l => disc.find(d => d.id === l.id) ? { ...l, settled: true } : l))

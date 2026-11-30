@@ -1,3 +1,4 @@
+import { StockVoucher } from '../../lib/stockVoucher'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import { reverseImportPayments } from '../../lib/importOrderVoid'
@@ -7,7 +8,6 @@ import { tzs, today, localIso } from '../../lib/utils'
 import { validatePostingDate } from '../../lib/dateValidation'
 import { useAuth } from '../../lib/useAuth'
 import { useUserLocation } from '../../lib/useUserLocation'
-import { postLedgerEntry } from '../../lib/itemLedger'
 import type { Page } from '../../lib/types'
 
 interface Props { onNav: (p: Page) => void }
@@ -437,25 +437,13 @@ export default function ImportOrder({ onNav }: Props) {
       .filter(x => x.qty > 0)
     if (picks.length === 0) { showToast('Enter quantities to receive', 'error'); return }
     const num = (shipments.reduce((m, sh) => Math.max(m, sh.shipment_number || 0), 0)) + 1
-    const { data: sh, error: sErr } = await supabase.from('import_shipments').insert({
-      order_id: activeOrder.id, shipment_number: num, method: 'direct', agent_name: '',
-      tracking_ref: null, ship_date: today(), expected_arrival: null,
-      freight_cost_tzs: 0, freight_paid: false, status: 'in_transit',
-      notes: 'Auto-created by direct Receive Goods',
-    }).select('id, shipment_number').single()
-    if (sErr || !sh) { showToast('Could not create consignment: ' + (sErr?.message || ''), 'error'); return }
-    const { data: shLines, error: slErr } = await supabase.from('import_shipment_lines')
-      .insert(picks.map(x => ({ shipment_id: sh.id, order_line_id: x.ol.id, qty_shipped: x.qty, qty_received: 0 })))
-      .select('id, order_line_id, qty_shipped')
-    if (slErr || !shLines) { showToast('Could not create consignment lines: ' + (slErr?.message || ''), 'error'); return }
-    const lines: ReceiveLine[] = shLines.map((sl: any) => {
-      const ol = orderLines.find(l => l.id === sl.order_line_id)!
-      return { shipmentLineId: sl.id, orderLineId: sl.order_line_id, productId: ol.product_id || '',
-        qtyShipped: sl.qty_shipped, qtyAlreadyReceived: 0, qtyReceive: sl.qty_shipped,
-        desc: ol.description, unitCostTzs: ol.unit_cost_tzs || 0 }
-    })
-    setShowDirectReceive(false)
-    await doReceiveShipment(sh.id, { id: sh.id, shipment_number: sh.shipment_number, freight_cost_tzs: 0 } as any, lines)
+    const id = crypto.randomUUID()
+    const lines: ReceiveLine[] = picks.map(({ ol, qty }) => ({
+      shipmentLineId: crypto.randomUUID(), orderLineId: ol.id!, productId: ol.product_id || '',
+      qtyShipped: qty, qtyAlreadyReceived: 0, qtyReceive: qty, desc: ol.description, unitCostTzs: ol.unit_cost_tzs || 0,
+    }))
+    await doReceiveShipment(id, { shipment_number: num } as Shipment, lines)
+
   }
 
   const remainingToShip = (orderLineId: string): number => {
@@ -613,19 +601,22 @@ export default function ImportOrder({ onNav }: Props) {
       const absorbedRcv = (activeOrder as any).other_costs_absorbed_tzs || 0
       const freight = Math.max(0, otherCostsPaidRcv - absorbedRcv)
       const receivedAt = today()
-      // Location-balance write failures collected per line; see step 4.
-      const locWriteErrors: string[] = []
+
+      const postingBatch = new StockVoucher('import_receive', { shipment_id: sid, date: receivedAt, absorbed: absorbedRcv, freight,
+        direct_order_id: linesArg ? activeOrder.id : undefined, shipment_number: shArg?.shipment_number,
+        direct_lines: linesArg?.map(l => ({ id: l.shipmentLineId, order_line_id: l.orderLineId, qty: l.qtyReceive })),
+      })
       for (const rl of rLines) {
         if (rl.qtyReceive <= 0) continue
         const ol = orderLines.find(l => l.id === rl.orderLineId)
-        if (!ol) continue
+        if (!ol) throw new Error('Order line is missing. Reload the shipment.')
         const costPerUnit = ol.unit_cost_tzs || 0
         const freightPerUnit = totalRcv > 0 ? freight / totalRcv : 0
         const landedPerUnit = costPerUnit + freightPerUnit
         const landedTotal = landedPerUnit * rl.qtyReceive
 
         // 1. Update shipment line + order line received counts
-        await supabase.from('import_shipment_lines').update({ qty_received: (rl.qtyAlreadyReceived || 0) + rl.qtyReceive }).eq('id', rl.shipmentLineId)
+        postingBatch.update('import_shipment_lines', rl.shipmentLineId, { qty_received: (rl.qtyAlreadyReceived || 0) + rl.qtyReceive }, { qty_received: rl.qtyAlreadyReceived || 0 })
         // Compute weighted-average landed cost across ALL receives so far (don't just overwrite with this shipment)
         const prevQtyRcv = ol.qty_received || 0
         const prevLanded = ol.landed_unit_cost_tzs || 0
@@ -633,24 +624,13 @@ export default function ImportOrder({ onNav }: Props) {
         const newAvgLanded = newQtyRcv > 0
           ? ((prevQtyRcv * prevLanded) + landedTotal) / newQtyRcv
           : landedPerUnit
-        await supabase.from('import_order_lines').update({
+        postingBatch.update('import_order_lines', rl.orderLineId, {
           qty_received: newQtyRcv,
           landed_unit_cost_tzs: newAvgLanded,
-        }).eq('id', rl.orderLineId)
+        }, { qty_received: ol.qty_received })
 
-        // 2. Update product master stock + average cost (USE qty_on_hand, not qty)
         if (rl.productId) {
-          const { data: fp } = await supabase.from('products').select('qty_on_hand, cost_price').eq('id', rl.productId).single()
-          if (fp) {
-            const curQty = fp.qty_on_hand || 0
-            const newQty = curQty + rl.qtyReceive
-            const oldVal = curQty * (fp.cost_price || 0)
-            const avgCost = newQty > 0 ? (oldVal + landedTotal) / newQty : landedPerUnit
-            await supabase.from('products').update({ qty_on_hand: newQty, cost_price: Math.round(avgCost) }).eq('id', rl.productId)
-          }
-
-          // 3. Write item ledger entry — this is what the inventory views read
-          await postLedgerEntry({
+          postingBatch.move({
             product_id: rl.productId,
             entry_type: 'purchase',
             document_type: 'grn',  // import receive maps to GRN-style entry
@@ -660,37 +640,13 @@ export default function ImportOrder({ onNav }: Props) {
             cost_amount: landedTotal,
             location: selectedLoc,
           })
-
-          // 4. Update product_locations so per-warehouse balances reflect this receive.
-          //
-          // HARDENED after the 22 Sep silent-drift incident (SKN-004): this
-          // upsert failed without a word, so the ledger and global qty said
-          // 180 while both locations said 0, and the journal below never ran
-          // because the throw aborted the whole receive mid-way. Two changes:
-          //   a) The result is CHECKED and any failure is remembered and
-          //      toasted with the real error text, never swallowed.
-          //   b) A failure here no longer kills the journal: the GL and the
-          //      item ledger must stay consistent with each other; the
-          //      location split is repairable afterwards with the Sync
-          //      action on the Inventory page, a missing journal is not.
-          const { data: pl, error: plReadErr } = await supabase.from('product_locations')
-            .select('qty_on_hand').eq('product_id', rl.productId).eq('location_id', selectedLoc.id).maybeSingle()
-          if (plReadErr) {
-            locWriteErrors.push(`${ol.description || rl.productId}: could not read location balance (${plReadErr.message})`)
-          } else {
-            const newLocQty = (pl?.qty_on_hand ?? 0) + rl.qtyReceive
-            const { error: plWriteErr } = await supabase.from('product_locations').upsert(
-              { product_id: rl.productId, location_id: selectedLoc.id, location_code: selectedLoc.code, qty_on_hand: newLocQty, last_updated: new Date().toISOString() },
-              { onConflict: 'product_id,location_id' }
-            )
-            if (plWriteErr) locWriteErrors.push(`${ol.description || rl.productId}: location balance not updated (${plWriteErr.message})`)
-          }
         }
       }
 
       // 5. Post journal: Dr Inventory / Cr GRN Interim
       const invAcct = accounts.find(a => a.code === '1110')
       const grnAcct = accounts.find(a => a.code === '1121')
+      if (!invAcct || !grnAcct) throw new Error('Inventory and GRN interim accounts are required')
       if (invAcct && grnAcct) {
         const tv = rLines.reduce((s, rl) => {
           if (rl.qtyReceive <= 0) return s
@@ -699,70 +655,20 @@ export default function ImportOrder({ onNav }: Props) {
         }, 0)
         if (tv > 0) {
           const d2 = `Import received — ${activeOrder.ref} — Shipment #${(shArg || rcvShipment)?.shipment_number || ''}`
-          const { data: j2 } = await supabase.from('journals').insert({ ref: `JV-${activeOrder.ref}-RCV${(shArg || rcvShipment)?.shipment_number || ''}`, posting_date: receivedAt, description: d2, journal_type: 'import_receive', source_type: 'import_order', source_ref: activeOrder.ref, posted_by: user?.full_name || 'System', status: 'posted' }).select('id').single()
+          const j2 = postingBatch.insert('journals', { ref: `JV-${activeOrder.ref}-RCV${(shArg || rcvShipment)?.shipment_number || ''}-${crypto.randomUUID().slice(0,8)}`, posting_date: receivedAt, description: d2, journal_type: 'import_receive', source_type: 'import_order', source_ref: activeOrder.ref, posted_by: user?.full_name || 'System', status: 'posted' })
           if (j2) {
-            await supabase.from('journal_lines').insert([
+            postingBatch.insert('journal_lines', [
               { journal_id: j2.id, line_number: 1, account_id: invAcct.id, description: d2, debit: Math.round(tv), credit: 0 },
               { journal_id: j2.id, line_number: 2, account_id: grnAcct.id, description: d2, debit: 0, credit: Math.round(tv) },
             ])
-            await Promise.all([
-              supabase.rpc('update_account_balance', { p_account_id: invAcct.id, p_debit: Math.round(tv), p_credit: 0 }),
-              supabase.rpc('update_account_balance', { p_account_id: grnAcct.id, p_debit: 0, p_credit: Math.round(tv) }),
-            ])
+
           }
         }
       }
 
-      // 6. Update shipment + order status
-      // Check if THIS shipment's lines are all fully received before flipping to 'received'
-      const { data: shLines } = await supabase
-        .from('import_shipment_lines')
-        .select('qty_shipped, qty_received')
-        .eq('shipment_id', sid)
-      const shipmentFullyReceived = shLines?.every(l => (l.qty_received || 0) >= (l.qty_shipped || 0)) || false
-      await supabase.from('import_shipments').update({
-        status: shipmentFullyReceived ? 'received' : 'in_transit',
-        actual_arrival: shipmentFullyReceived ? receivedAt : null,
-      }).eq('id', sid)
-
-      const { data: fol } = await supabase.from('import_order_lines').select('qty, qty_received').eq('order_id', activeOrder.id)
-      const allDone = fol?.every(l => l.qty_received >= l.qty) || false
-      const anyReceived = fol?.some(l => l.qty_received > 0) || false
-
-      // Compute true total landed cost from item ledger entries for this order's products.
-      // This is the source of truth — it sums every receive's landed cost regardless of shipment vs payment.
-      const productIds = orderLines.map(l => l.product_id).filter((x): x is string => !!x)
-      let trueTotalLanded = activeOrder.total_tzs || 0
-      if (productIds.length > 0) {
-        const { data: ledgerSum } = await supabase
-          .from('item_ledger_entries')
-          .select('cost_amount')
-          .in('product_id', productIds)
-          .like('document_ref', `${activeOrder.ref}%`)
-        if (ledgerSum) {
-          trueTotalLanded = ledgerSum.reduce((s, r: { cost_amount: number }) => s + (r.cost_amount || 0), 0)
-        }
-      }
-
-      await supabase.from('import_orders').update({
-        status: allDone ? 'received' : (anyReceived ? 'partially_received' : activeOrder.status),
-        total_landed_tzs: trueTotalLanded,
-      }).eq('id', activeOrder.id)
-
-      if (freight > 0) {
-        await supabase.from('import_orders')
-          .update({ other_costs_absorbed_tzs: absorbedRcv + freight })
-          .eq('id', activeOrder.id)
-      }
-      if (locWriteErrors.length > 0) {
-        // The receive itself posted (ledger + GL + order lines). Only the
-        // per-location split failed, and hiding that is how SKN-004 sat at
-        // 1001:0 for a day. Say it plainly and point at the fix.
-        showToast(`Received, BUT location balances failed: ${locWriteErrors.join(' · ')} — open Inventory and press the SYNC badge on the product to repair.`, 'error')
-      } else {
-        showToast(`Received at ${selectedLoc.code}: ${rLines.filter(r => r.qtyReceive > 0).map(r => `${r.desc}: ${r.qtyReceive} pcs`).join(', ')}. Stock updated.`)
-      }
-      setShowReceiveModal(false); await loadAll()
+      await postingBatch.commit()
+      showToast(`Received at ${selectedLoc.code}: ${rLines.filter(r => r.qtyReceive > 0).map(r => `${r.desc}: ${r.qtyReceive} pcs`).join(', ')}. Stock updated.`)
+      setShowReceiveModal(false); setShowDirectReceive(false); await loadAll()
       const rf = (await supabase.from('import_orders').select('*, suppliers(name, code)').eq('id', activeOrder.id).single()).data
       if (rf) await loadOrderDetail(rf as ImportOrder)
     } catch (e: unknown) {
