@@ -30,6 +30,8 @@ export default function StockAsOf({ onNav: _onNav }: Props) {
   const [ts, setTs] = useState(defaultTs())
   const [rows, setRows] = useState<Row[]>([])
   const [locations, setLocations] = useState<string[]>([])
+  const [historyStart, setHistoryStart] = useState('')
+  const [legacyEstimate, setLegacyEstimate] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [loading, setLoading] = useState(false)
   const [err, setErr] = useState('')
@@ -40,12 +42,17 @@ export default function StockAsOf({ onNav: _onNav }: Props) {
   const load = useCallback(async () => {
     setLoading(true); setErr('')
     // chosen local time -> ISO for the query
-    const iso = new Date(ts).toISOString()
-    const [{ data: bal, error: e1 }, { data: prods, error: e2 }] = await Promise.all([
+    const minute = new Date(ts).getTime()
+    if (!Number.isFinite(minute)) { setErr('Choose a valid date and time.'); setLoading(false); return }
+    const iso = new Date(Math.min(minute + 59999, Date.now())).toISOString()
+    const [{ data: bal, error: e1 }, { data: prods, error: e2 }, { data: origin, error: e3 }] = await Promise.all([
       supabase.rpc('stock_as_of', { p_ts: iso }),
       supabase.from('products').select('id, sku, name, category, unit, cost_price').eq('is_active', true),
+      supabase.from('stock_history_origin').select('started_at').single(),
     ])
-    if (e1 || e2) { setLoading(false); setErr((e1 || e2)?.message || 'Load failed'); return }
+    if (e1 || e2 || e3) { setLoading(false); setErr((e1 || e2 || e3)?.message || 'Load failed'); return }
+    setLegacyEstimate(new Date(iso).getTime() < Date.parse(origin!.started_at))
+    setHistoryStart(new Date(origin!.started_at).toLocaleString())
     const pById = new Map<string, Prod>()
     ;(prods || []).forEach((p: any) => pById.set(p.id, p))
 
@@ -95,8 +102,10 @@ export default function StockAsOf({ onNav: _onNav }: Props) {
     <div style={{ padding: 20, maxWidth: 1100, margin: '0 auto' }}>
       <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0 }}>Stock as of Date</h1>
       <p style={{ color: 'var(--text3)', fontSize: 13, marginTop: 4 }}>
-        Pick a moment and see stock as it stood then, reconstructed from the ledger. Value is at cost.
+        View recorded stock by location at the selected time. Values use current product costs.
       </p>
+
+      {loaded && legacyEstimate && <p role="note">This date precedes verified bin history ({historyStart}). Quantities are reconstructed from historical movements and may be incomplete.</p>}
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '14px 0' }}>
         <label style={{ fontSize: 12, color: 'var(--text3)' }}>As of</label>
