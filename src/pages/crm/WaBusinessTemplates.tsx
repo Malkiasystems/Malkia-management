@@ -41,6 +41,27 @@ const STATUS: Record<string, { label: string; bg: string; fg: string }> = {
 // Approved on the old Meta account only: it cannot be sent from the number until it is sent to Meta again.
 const NOT_ON_ACCOUNT = { label: 'Not on the new Meta account', bg: '#FCE4E4', fg: '#8F1D1D' }
 
+const TEMPLATE_FILTERS = [
+  { key: 'all', label: 'All' },
+  { key: 'approved', label: 'Approved' },
+  { key: 'pending', label: 'Pending' },
+  { key: 'rejected', label: 'Rejected' },
+  { key: 'other', label: 'Other' },
+] as const
+type TemplateFilter = typeof TEMPLATE_FILTERS[number]['key']
+
+function templateStatusGroup(template: Tpl): Exclude<TemplateFilter, 'all'> {
+  if (template.needs_resend || !template.is_active) return 'other'
+  const status = template.status
+  return status === 'approved' || status === 'pending' || status === 'rejected' ? status : 'other'
+}
+
+function templateTitle(template: Tpl) {
+  if (template.slot) return SLOT_LABEL[template.slot] || template.slot
+  const label = template.name.replace(/^malkia_/, '').replace(/_(sw|en)$/, '').replace(/_/g, ' ').trim()
+  return label ? label[0].toUpperCase() + label.slice(1) : template.name
+}
+
 // The agreed waiting-list message. The four blanks must stay in this order,
 // because the waiting list fills them: name, product, percent, price.
 const WAITLIST_PRESET = {
@@ -103,6 +124,7 @@ const fillPreview = (body: string, samples: Record<string, string>) => body.repl
 
 export default function WaBusinessTemplates() {
   const [rows, setRows] = useState<Tpl[]>([])
+  const [filter, setFilter] = useState<TemplateFilter>('all')
   const [canCreate, setCanCreate] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -126,6 +148,12 @@ export default function WaBusinessTemplates() {
 
   // After the business number moves to another Meta account, each template must be sent to Meta again.
   const staleCount = rows.filter(r => r.needs_resend).length
+  const grouped = useMemo(() => {
+    const groups: Record<Exclude<TemplateFilter, 'all'>, Tpl[]> = { approved: [], pending: [], rejected: [], other: [] }
+    for (const row of rows) groups[templateStatusGroup(row)].push(row)
+    return { all: rows, ...groups }
+  }, [rows])
+  const visibleRows = grouped[filter]
   const openResend = (t: Tpl) => {
     const samples: Record<string, string> = {}
     blanksIn(t.body || '').forEach(n => { samples[String(n)] = String(t.samples?.[String(n)] ?? '') })
@@ -207,14 +235,14 @@ export default function WaBusinessTemplates() {
 
   return (
     <div style={{ padding: 20, maxWidth: 1040, margin: '0 auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 6 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <div>
           <div style={{ fontSize: 22, fontWeight: 800, color: 'var(--text)' }}>WhatsApp Templates</div>
-          <div style={{ fontSize: 13, color: 'var(--text3)', marginTop: 3, maxWidth: 640, lineHeight: 1.5 }}>
-            Messages Meta has approved in advance for the business number. They are the only way to message a customer who has not written to you in the last 24 hours.
+          <div style={{ fontSize: 13, color: 'var(--text2)', marginTop: 3, maxWidth: 560, lineHeight: 1.5 }}>
+            Manage templates for the business number and track Meta’s approval decisions.
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           <button onClick={load} disabled={loading} style={btn}>{loading ? 'Checking...' : 'Check with Meta'}</button>
           {canCreate && !draft && <button onClick={() => { setDraft({ ...EMPTY }); setProblems([]); setNotice('') }} style={primary}>New template</button>}
         </div>
@@ -227,33 +255,38 @@ export default function WaBusinessTemplates() {
         <div style={{ ...card, borderColor: '#E8A0A0', background: '#FCEDED', color: '#8F1D1D', fontSize: 13, lineHeight: 1.5, display: 'flex', gap: 10, alignItems: 'flex-start' }}>
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8F1D1D" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, marginTop: 1 }}><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
           <div>
-            <b>The business number moved to a new Meta account.</b> Meta approves templates per account, so {staleCount === 1 ? '1 template is' : `${staleCount} templates are`} not usable until sent to Meta again. Messages that use {staleCount === 1 ? 'it' : 'them'} fail until Meta approves {staleCount === 1 ? 'it' : 'them'}.{canCreate ? ' Press "Send again to Meta" on each one below, starting with the receipt.' : ' An administrator has to send them again.'}
+            <b>The business number moved to a new Meta account.</b> {staleCount === 1 ? '1 template needs' : `${staleCount} templates need`} Meta approval again. Find them under <button type="button" onClick={() => setFilter('other')} style={{ color: 'inherit', background: 'none', border: 0, padding: 0, font: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' }}>Other</button>.{!canCreate && ' An administrator has to send them again.'}
           </div>
         </div>
       )}
 
       {canCreate && !draft && !loading && needsLoginCode && (
         <div style={{ ...card, borderColor: '#E8B93E', background: '#FFF6DA', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <div style={{ fontSize: 13, color: '#5F4500', flex: 1, minWidth: 260 }}>
-            <b>{SLOT_LABEL.login_code}.</b> A one-time code sent to a mother's WhatsApp to prove the number is hers. It has not been created yet. Until Meta approves it, Malkia Circle cannot ask for a code.
+          <div style={{ fontSize: 13, color: '#5F4500', flex: '1 1 240px', minWidth: 0 }}>
+            <b>{SLOT_LABEL.login_code}.</b> Meta approval is required before Circle can send this code.
           </div>
           <button onClick={submitLoginCode} disabled={codeBusy} style={primary}>{codeBusy ? 'Sending...' : 'Send to Meta'}</button>
         </div>
       )}
 
-      {canCreate && !draft && !loading && missingPresets.map(preset => (
-        <div key={preset.key} style={{ ...card, borderColor: '#E8B93E', background: '#FFF6DA', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <div style={{ fontSize: 13, color: '#5F4500', flex: 1, minWidth: 260 }}>
-            <b>{preset.label}.</b> {preset.note}
-          </div>
-          <button onClick={() => { setDraft(preset.open()); setProblems([]); setNotice('') }} style={primary}>{preset.button}</button>
-        </div>
-      ))}
+      {canCreate && !draft && !loading && missingPresets.length > 0 && (
+        <details style={{ ...card, padding: '12px 16px' }}>
+          <summary style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)', cursor: 'pointer' }}>
+            Template presets ({missingPresets.length})
+          </summary>
+          {missingPresets.map(preset => (
+            <div key={preset.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+              <div style={{ fontSize: 13, color: 'var(--text2)', flex: '1 1 220px' }}><b>{preset.label}.</b> {preset.note}</div>
+              <button onClick={() => { setDraft(preset.open()); setProblems([]); setNotice('') }} style={btn}>{preset.button}</button>
+            </div>
+          ))}
+        </details>
+      )}
 
       {draft && (
         <div style={{ ...card, borderColor: 'var(--accent)' }}>
           <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text)' }}>New template</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: 20 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 20 }}>
             <div>
               <label style={lbl}>Used for</label>
               <select value={draft.slot} style={inp} onChange={e => {
@@ -349,18 +382,37 @@ export default function WaBusinessTemplates() {
         </div>
       )}
 
-      {loading && rows.length === 0 && <div style={{ padding: 30, textAlign: 'center', color: 'var(--text3)' }}>Loading templates and checking with Meta...</div>}
-      {!loading && rows.length === 0 && !error && <div style={{ padding: 30, textAlign: 'center', color: 'var(--text3)' }}>No templates yet.</div>}
+      <div role="group" aria-label="Filter templates by status" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '20px 0 12px' }}>
+        {TEMPLATE_FILTERS.filter(item => item.key !== 'other' || grouped.other.length > 0 || filter === 'other').map(item => {
+          const selected = filter === item.key
+          return <button key={item.key} type="button" aria-pressed={selected} onClick={() => setFilter(item.key)} style={{
+            ...btn, minHeight: 40, borderColor: selected ? 'var(--accent)' : 'var(--border)',
+            background: selected ? 'color-mix(in srgb, var(--accent) 19%, var(--surface))' : 'var(--surface)',
+            display: 'inline-flex', alignItems: 'center', gap: 7,
+          }}>
+            {item.label}
+            <span style={{ minWidth: 20, padding: '1px 5px', borderRadius: 10, background: 'var(--surface2)', color: 'var(--text2)', textAlign: 'center', fontSize: 11, fontVariantNumeric: 'tabular-nums' }}>{grouped[item.key].length}</span>
+          </button>
+        })}
+      </div>
 
-      {rows.map(t => {
+      {loading && rows.length === 0 && <div role="status" style={{ padding: 24, textAlign: 'center', color: 'var(--text2)' }}>Loading templates and checking with Meta...</div>}
+      {!loading && !error && visibleRows.length === 0 && (
+        <div role="status" style={{ ...card, padding: 24, textAlign: 'center', color: 'var(--text2)' }}>
+          {filter === 'all' ? 'No templates yet.' : `No ${TEMPLATE_FILTERS.find(item => item.key === filter)?.label.toLowerCase()} templates.`}
+          {filter !== 'all' && <div style={{ marginTop: 8 }}><button type="button" onClick={() => setFilter('all')} style={btn}>Show all templates</button></div>}
+        </div>
+      )}
+
+      {visibleRows.map(t => {
         const st = t.needs_resend ? NOT_ON_ACCOUNT : (STATUS[t.status] || STATUS.unknown)
         const reclass = t.meta_category && t.category && t.meta_category.toUpperCase() !== t.category.toUpperCase()
         return (
-          <div key={t.id} style={{ ...card, opacity: t.is_active ? 1 : .6 }}>
+          <article key={t.id} aria-label={templateTitle(t)} style={{ ...card, marginBottom: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>{t.slot ? (SLOT_LABEL[t.slot] || t.slot) : 'Not assigned'}</div>
-                <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 2, fontFamily: 'var(--mono)' }}>{t.name}</div>
+                <h2 style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)', margin: 0, overflowWrap: 'anywhere' }}>{templateTitle(t)}</h2>
+                <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2, fontFamily: 'var(--mono)', overflowWrap: 'anywhere' }}>{t.name}{!t.slot && ' · Unassigned'}</div>
               </div>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                 {!t.is_active && <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 20, background: 'var(--surface2)', color: 'var(--text3)' }}>Replaced</span>}
@@ -368,8 +420,11 @@ export default function WaBusinessTemplates() {
                 <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 10px', borderRadius: 20, background: st.bg, color: st.fg }}>{st.label}</span>
               </div>
             </div>
-            <div style={{ marginTop: 10, padding: '9px 11px', borderRadius: 9, background: 'var(--surface2)', fontSize: 13.5, lineHeight: 1.5, color: 'var(--text)', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{t.body || '(wording not available)'}</div>
-            {t.buttons?.length > 0 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>{t.buttons.map((b, i) => <span key={i} style={{ fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 8, border: '1px solid var(--border)', color: 'var(--text2)' }}>{b.title}</span>)}</div>}
+            <details style={{ marginTop: 10 }}>
+              <summary style={{ cursor: 'pointer', color: 'var(--text2)', fontSize: 13, fontWeight: 700 }}>Message preview</summary>
+              <div style={{ marginTop: 8, padding: '9px 11px', borderRadius: 9, background: 'var(--surface2)', fontSize: 13.5, lineHeight: 1.5, color: 'var(--text)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{t.body || '(wording not available)'}</div>
+              {t.buttons?.length > 0 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>{t.buttons.map((b, i) => <span key={i} style={{ fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 8, border: '1px solid var(--border)', color: 'var(--text2)' }}>{b.title}</span>)}</div>}
+            </details>
             {t.needs_resend && (
               <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '9px 11px', borderRadius: 9, border: '1px solid #E8A0A0', background: '#FCEDED' }}>
                 <div style={{ fontSize: 13, color: '#8F1D1D', flex: 1, minWidth: 220 }}>Approved on the old Meta account only. It cannot be sent from the business number until Meta approves it on the new account.</div>
@@ -387,7 +442,7 @@ export default function WaBusinessTemplates() {
                 <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 3, lineHeight: 1.5 }}>
                   You can change the words{edit.buttons.length ? ', the examples and the button labels' : ' and the examples'}. Keep the blanks ({blanksIn(edit.original).map(n => `{{${n}}}`).join(', ') || 'none'}) as they are: the system fills them in by position.{t.has_media ? ` The ${t.media_kind === 'image' ? 'image' : 'PDF'} is attached automatically.` : ''} Leave everything as it is to send the wording Meta approved before.
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: 20 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 20 }}>
                   <div>
                     <label style={lbl}>Message</label>
                     <textarea value={edit.body} onChange={e => setEdit({ ...edit, body: e.target.value })} rows={7} style={{ ...inp, resize: 'vertical', lineHeight: 1.5 }} />
@@ -436,16 +491,16 @@ export default function WaBusinessTemplates() {
                 </div>
               </div>
             )}
-            {t.status === 'rejected' && <div style={{ marginTop: 10, fontSize: 13, color: '#8F1D1D' }}><b>Meta's reason:</b> {t.rejection_reason || 'none given'}. Wording cannot be edited; create a corrected template with a new name.</div>}
-            {t.status !== 'rejected' && t.rejection_reason && <div style={{ marginTop: 10, fontSize: 13, color: '#8F1D1D' }}>{t.rejection_reason}</div>}
-            {reclass && <div style={{ marginTop: 10, fontSize: 13, color: '#7A5200' }}>Meta classed this as <b>{t.meta_category?.toLowerCase()}</b>, not {t.category.toLowerCase()} as submitted. It is charged at Meta's rate for that type.</div>}
-            <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text3)' }}>
+            {t.status === 'rejected' && <div style={{ marginTop: 10, fontSize: 13, color: 'var(--text2)' }}><b>Meta's reason:</b> {t.rejection_reason || 'None given'}. To change the wording, create a template with a new name.</div>}
+            {t.status !== 'rejected' && t.rejection_reason && <div style={{ marginTop: 10, fontSize: 13, color: 'var(--text2)' }}>{t.rejection_reason}</div>}
+            {reclass && <div style={{ marginTop: 10, fontSize: 13, color: 'var(--text2)' }}>Meta changed the category from {t.category.toLowerCase()} to <b>{t.meta_category?.toLowerCase()}</b>. Meta charges the rate for the updated category.</div>}
+            <div style={{ marginTop: 10, fontSize: 11.5, color: 'var(--text2)' }}>
               {t.submitted_by_name ? `Submitted by ${t.submitted_by_name}` : 'Submitted'} on {new Date(t.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
               {t.resubmitted_at ? ` \u00b7 sent again ${new Date(t.resubmitted_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
               {t.meta_name ? ` \u00b7 Meta's name: ${t.meta_name}` : ''}
               {t.checked_at ? ` \u00b7 checked with Meta ${new Date(t.checked_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
             </div>
-          </div>
+          </article>
         )
       })}
 
