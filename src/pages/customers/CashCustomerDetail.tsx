@@ -17,6 +17,7 @@ import { supabase } from '../../lib/supabase'
 import { tzs } from '../../lib/utils'
 import Toast from '../../components/Toast'
 import type { Page } from '../../lib/types'
+import CustomerWhatsAppConversation from './CustomerWhatsAppConversation'
 
 interface Props {
   customerId: string
@@ -656,7 +657,22 @@ export default function CashCustomerDetail({ customerId, onBack, onViewStatement
       )}
 
       {activeTab === 'wa_history' && (
-        <WhatsAppHistoryTab customerId={customerId} />
+        <div style={{ display: 'grid', gap: 16 }}>
+          <CustomerWhatsAppConversation key={customerId} customerId={customerId} onOpenInbox={onNav && (phone => {
+            try {
+              sessionStorage.setItem('wa-open-phone', phone)
+            } catch {
+              setToastType('error')
+              setToast('Could not open the conversation from this tab.')
+              return
+            }
+            onNav('whatsapp-centre')
+          })} />
+          <details>
+            <summary style={{ marginBottom: 8, cursor: 'pointer', fontWeight: 600 }}>Template activity</summary>
+            <WhatsAppTemplateActivity key={customerId} customerId={customerId} />
+          </details>
+        </div>
       )}
 
       {/* ─── EDD Modal ──────────────────────────────────────────── */}
@@ -1463,7 +1479,7 @@ const RELATIONSHIP_STAGE_OPTIONS: Array<{ value: string; label: string }> = [
 // when, by whom, and the merged body that was sent. Useful for Brenda to
 // see at a glance: "When did we last reach out to her?"
 // ────────────────────────────────────────────────────────────────────────
-function WhatsAppHistoryTab({ customerId }: { customerId: string }) {
+function WhatsAppTemplateActivity({ customerId }: { customerId: string }) {
   const [rows, setRows] = useState<Array<{
     id: string
     sent_at: string
@@ -1476,6 +1492,7 @@ function WhatsAppHistoryTab({ customerId }: { customerId: string }) {
   }>>([])
   const [loading, setLoading] = useState(true)
   const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -1493,7 +1510,7 @@ function WhatsAppHistoryTab({ customerId }: { customerId: string }) {
         .limit(100)
       if (error) {
         console.error('WA history load failed:', error.message)
-        if (!cancelled) { setRows([]); setLoading(false) }
+        if (!cancelled) { setLoadError(true); setLoading(false) }
         return
       }
 
@@ -1529,7 +1546,7 @@ function WhatsAppHistoryTab({ customerId }: { customerId: string }) {
   }, [customerId])
 
   if (loading) {
-    return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text3)' }}>Loading WhatsApp history…</div>
+    return <div role="status" style={{ padding: 24, color: 'var(--text3)' }}>Loading template activity…</div>
   }
 
   if (rows.length === 0) {
@@ -1538,7 +1555,7 @@ function WhatsAppHistoryTab({ customerId }: { customerId: string }) {
         padding: 40, textAlign: 'center', color: 'var(--text3)',
         background: 'var(--surface2)', border: '1px dashed var(--border)', borderRadius: 12,
       }}>
-        No WhatsApp messages logged yet for this customer.
+        {loadError ? 'Could not load template activity.' : 'No template activity logged for this customer.'}
       </div>
     )
   }

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import { sendWhatsApp, type WaPurpose } from '../lib/wa'
+import { waShopReference } from '../lib/waShopReference'
 import {
   useWaInbox, refreshWaInbox, waMarkHandled, waMarkHandledBulk, waSetPriority,
   waWaitedFor, waWindowLeftMs, waDuration, type WaPriority,
@@ -253,6 +254,7 @@ export default function WhatsAppInbox() {
   // Another page (Circle Members) can open the Inbox already searched on one number.
   const [q, setQ] = useState(() => { try { const v = sessionStorage.getItem('wa-open-q') || ''; sessionStorage.removeItem('wa-open-q'); return v } catch { return '' } })
   const [contacts, setContacts] = useState<Contact[]>([])
+  const [requestedPhone, setRequestedPhone] = useState('')
   const [sel, setSel] = useState<Contact | null>(null)
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [text, setText] = useState('')
@@ -360,6 +362,25 @@ export default function WhatsAppInbox() {
   }, [])
 
   useEffect(() => { loadContacts('') }, [loadContacts])
+  useEffect(() => {
+    try {
+      const phone = sessionStorage.getItem('wa-open-phone')
+      sessionStorage.removeItem('wa-open-phone')
+      if (phone) setRequestedPhone(phone)
+    } catch { /* Browser storage may be disabled. */ }
+  }, [])
+  useEffect(() => {
+    if (!requestedPhone) return
+    let cancelled = false
+    supabase.rpc('wa_contacts_list', { p_q: requestedPhone, p_limit: 200 }).then(({ data, error }) => {
+      if (cancelled) return
+      const contact = ((data || []) as Contact[]).find(row => row.phone === requestedPhone)
+      if (error) setErr(error.message)
+      else if (!contact) setErr('This WhatsApp conversation is unavailable.')
+      else { setSel(contact); setView('all') }
+    })
+    return () => { cancelled = true }
+  }, [requestedPhone])
   // reload the list when the kind filter changes (the server applies it, so older chats are not missed)
   useEffect(() => { loadContacts(qRef.current) }, [kf, loadContacts])
   useEffect(() => {
@@ -473,9 +494,9 @@ export default function WhatsAppInbox() {
   const pick = async (phone: string) => {
     const known = contacts.find(c => c.phone === phone)
     if (known) { setSel(known); return }
-    const { data, error } = await supabase.rpc('wa_contacts_list', { p_q: phone, p_limit: 1 })
+    const { data, error } = await supabase.rpc('wa_contacts_list', { p_q: phone, p_limit: 200 })
     if (error) { setErr(error.message); return }
-    const row = ((data || []) as Contact[])[0]
+    const row = ((data || []) as Contact[]).find(contact => contact.phone === phone)
     if (row) setSel(row)
   }
 
@@ -866,6 +887,7 @@ export default function WhatsAppInbox() {
                 style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 7, backgroundColor: t.wall, backgroundImage: crownWallpaper(t.wallInk) }}>
                 {msgs.map(m => {
                   const out = m.direction === 'out'
+                  const shopReference = out ? undefined : waShopReference(m.body)
                   const isTpl = !!m.body && m.body.startsWith('[tpl] ')
                   // a salary slip never shows its file here, whatever the record carries
                   const hasMedia = m.purpose !== 'payslip' && (!!m.media_type)
@@ -882,6 +904,7 @@ export default function WhatsAppInbox() {
                         background: out ? t.outBubble : t.inBubble, color: out ? t.outText : t.inText, padding: '8px 12px',
                         borderRadius: out ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
                         boxShadow: flash ? `0 0 0 3px ${t.mark}` : '0 1px 1px rgba(0,0,0,.08)', transition: 'box-shadow .4s' }}>
+                        {shopReference && <strong style={{ display: 'block', marginBottom: 4, fontSize: 11 }}>Shop inquiry · {shopReference}</strong>}
                         {hasMedia && <div style={{ marginBottom: body ? 6 : 0 }}><MediaBlock m={m} t={t} onReady={followIfNearEnd} /></div>}
                         {(body || !hasMedia) && (
                           <div style={{ fontSize: 13.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
