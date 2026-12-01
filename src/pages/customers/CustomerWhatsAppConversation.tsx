@@ -105,21 +105,32 @@ function ConversationMessages({ phone }: { phone: string }) {
         setRefresh(value => value + 1)
       }}>Refresh</button>
     </p>
-    {messages && messages.length > 0 && <ul style={{ padding: 0, margin: 0, listStyle: 'none' }}>
+    {messages && messages.length > 0 && <ul style={{
+      display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8,
+      padding: 'clamp(8px, 2vw, 16px)', margin: 0, listStyle: 'none',
+      background: 'var(--surface2)', borderRadius: 12,
+    }}>
       {messages.map(message => {
         const incoming = message.direction === 'in'
         const reference = incoming ? waShopReference(message.body) : undefined
         const body = message.body?.startsWith('[tpl] ') ? message.body.slice(6) : message.body
         return (
-          <li key={message.id} style={{ padding: '12px 0', borderTop: '1px solid var(--border)' }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'var(--text3)' }}>
+          <li key={message.id} style={{
+            alignSelf: incoming ? 'flex-start' : 'flex-end', maxWidth: 'min(86%, 42rem)', minWidth: 0,
+            padding: '9px 12px', color: '#162b23',
+            background: incoming ? '#fff' : '#d9f5d0',
+            border: incoming ? '1px solid #dce3df' : '1px solid #c2e7bb',
+            borderRadius: incoming ? '4px 12px 12px 12px' : '12px 4px 12px 12px',
+            overflowWrap: 'anywhere',
+          }}>
+            <div style={{ display: 'flex', gap: '2px 8px', flexWrap: 'wrap', fontSize: 12, color: '#4c6157' }}>
               <strong>{incoming ? 'Received' : 'Outgoing'}</strong>
               <time dateTime={message.created_at}>{messageDate.format(new Date(message.created_at))}</time>
               {!incoming && message.status && <span style={{ textTransform: 'capitalize' }}>{message.status.replace(/_/g, ' ')}</span>}
               {reference && <strong>Shop inquiry · {reference}</strong>}
             </div>
-            {body && <div style={{ marginTop: 4, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{body}</div>}
-            {message.media_type && <div style={{ marginTop: 4, color: 'var(--text3)' }}>Attachment available in WhatsApp Inbox</div>}
+            {body && <div style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>{body}</div>}
+            {message.media_type && <div style={{ marginTop: 4, color: '#4c6157' }}>Attachment available in WhatsApp Inbox</div>}
           </li>
         )
       })}
