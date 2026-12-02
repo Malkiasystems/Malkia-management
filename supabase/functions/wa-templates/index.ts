@@ -37,11 +37,12 @@ const CORS = {
 }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "content-type": "application/json" } })
 
-const KNOWN = { wa_template_receipt_text: "receipt_text", wa_template_receipt_pdf: "receipt_pdf", wa_template_invoice_pdf: "invoice_pdf", wa_template_payslip: "payslip", wa_template_back_in_stock: "back_in_stock", wa_template_invoice_thanks_pdf: "invoice_thanks_pdf", wa_template_invoice_part_pdf: "invoice_part_pdf" }
-const CREATABLE_SLOTS = ["back_in_stock", "invoice_thanks_pdf", "invoice_part_pdf"]
+const KNOWN = { wa_template_statement_pdf: "statement_pdf", wa_template_receipt_text: "receipt_text", wa_template_receipt_pdf: "receipt_pdf", wa_template_invoice_pdf: "invoice_pdf", wa_template_payslip: "payslip", wa_template_back_in_stock: "back_in_stock", wa_template_invoice_thanks_pdf: "invoice_thanks_pdf", wa_template_invoice_part_pdf: "invoice_part_pdf" }
+const CREATABLE_SLOTS = ["statement_pdf", "back_in_stock", "invoice_thanks_pdf", "invoice_part_pdf"]
 // PDF slots: how many blanks the wording itself has. The file is the next blank after them.
-const PDF_SLOTS = { invoice_thanks_pdf: 2, invoice_part_pdf: 5 }
+const PDF_SLOTS = { statement_pdf: 2, invoice_thanks_pdf: 2, invoice_part_pdf: 5 }
 const PDF_BLANKS = {
+  statement_pdf: "{{1}} statement date, {{2}} closing balance",
   invoice_thanks_pdf: "{{1}} invoice number, {{2}} total",
   invoice_part_pdf: "{{1}} invoice number, {{2}} total, {{3}} amount paid, {{4}} balance, {{5}} when the balance is due",
 }
@@ -108,8 +109,8 @@ function problems(d) {
   if (d.slot && !CREATABLE_SLOTS.includes(d.slot)) out.push("This kind of template cannot be created from here.")
   if (d.slot === "back_in_stock" && uniq.length !== 4) out.push("The waiting-list message needs exactly four blanks, in this order: {{1}} customer name, {{2}} product, {{3}} discount percent, {{4}} price after discount.")
   if (d.slot && PDF_SLOTS[d.slot] !== undefined) {
-    if (uniq.length !== PDF_SLOTS[d.slot]) out.push(`This invoice message needs exactly ${PDF_SLOTS[d.slot]} blanks, in this order: ${PDF_BLANKS[d.slot]}. The invoice PDF is attached automatically.`)
-    if (buttons.length) out.push("A message that carries the invoice PDF cannot have buttons.")
+    if (uniq.length !== PDF_SLOTS[d.slot]) out.push(`This document message needs exactly ${PDF_SLOTS[d.slot]} blanks, in this order: ${PDF_BLANKS[d.slot]}. The PDF is attached automatically.`)
+    if (buttons.length) out.push("A PDF document message cannot have buttons.")
   }
   if (ownAttach(d) && buttons.length) out.push("A message that carries a PDF or an image cannot have buttons. Remove the buttons or choose no attachment.")
   return [...new Set(out)]
@@ -280,8 +281,8 @@ Deno.serve(async (req) => {
       let types
       if (isPdf) {
         const fileBlank = String(PDF_SLOTS[draft.slot] + 1)
-        const sampleUrl = await sampleInvoicePdfUrl()
-        if (!sampleUrl) return json({ error: "No stored invoice PDF was found to give Meta as a sample. Send one invoice by WhatsApp first, then try again." }, 409)
+        const sampleUrl = draft.slot === "statement_pdf" ? await sampleDocumentPdfUrl() : await sampleInvoicePdfUrl()
+        if (!sampleUrl) return json({ error: "Could not prepare a sample PDF for Meta." }, 409)
         variables = { ...draft.samples, [fileBlank]: sampleUrl }
         types = { "twilio/media": { body: draft.body, media: [`{{${fileBlank}}}`] } }
       } else if (own) {
@@ -376,7 +377,7 @@ Deno.serve(async (req) => {
       const fileBlank = (media.match(/^\{\{\s*(\d+)\s*\}\}$/) || [])[1]
       if (fileBlank) {
         const sampleUrl = row.media_kind === "image" ? await sampleImageUrl()
-          : row.slot ? ((await sampleInvoicePdfUrl()) || (await sampleDocumentPdfUrl())) : await sampleDocumentPdfUrl()
+          : row.slot && row.slot !== "statement_pdf" ? ((await sampleInvoicePdfUrl()) || (await sampleDocumentPdfUrl())) : await sampleDocumentPdfUrl()
         if (!sampleUrl) return json({ error: "The sample file for Meta could not be prepared. Nothing was sent. Try again." }, 500)
         variables[fileBlank] = sampleUrl
       }

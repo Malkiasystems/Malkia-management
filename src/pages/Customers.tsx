@@ -11,6 +11,7 @@ import { LIFE_STAGE_LABELS } from '../lib/types'
 import { useTableSort } from '../lib/useTableSort'
 import { useAuth } from '../lib/useAuth'
 import { waNumber, buildReminderMessage } from '../lib/reminderTemplates'
+import CustomerDocumentDialog from './customers/CustomerDocumentDialog'
 import CashCustomerDetail from './customers/CashCustomerDetail'  // cash-customer profile: purchase history, top products, stage migration, notes
 
 interface Customer {
@@ -254,6 +255,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
     openLedgerId ? 'restoring' : 'list'
   )
   const [selected, setSelected] = useState<Customer | null>(null)
+  const [waDocumentCustomer, setWaDocumentCustomer] = useState<string | null>(null)
   const [ledger, setLedger] = useState<LedgerEntry[]>([])
   // Invoice drill-down: click an invoice row in the ledger to view the document.
   const invoicePreview = useInvoicePreview()
@@ -980,12 +982,10 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                 Receipt
               </button>
             )}
-            {selected.whatsapp && (
-              <a href={`https://wa.me/${selected.whatsapp.replace(/[^0-9]/g,'')}`} target="_blank" rel="noreferrer"
-                className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6,color:'#25D366' }}>
-                <Ic n="wa" s={13} c="#25D366" /> WhatsApp
-              </a>
-            )}
+            <button type="button" className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6,color:'#17884c' }}
+              onClick={() => setWaDocumentCustomer(selected.id)}>
+              <Ic n="wa" s={13} /> WhatsApp
+            </button>
             {selected.customer_type === 'wholesale' && (selected.balance || 0) > 0 && (
               <button className="btn btn-ghost btn-sm" onClick={sendReminderShortcut}
                 style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--yellow)' }}
@@ -998,6 +998,11 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
             )}
           </div>
         </div>
+
+        {waDocumentCustomer === selected.id && <CustomerDocumentDialog key={selected.id} customer={selected}
+          onClose={() => setWaDocumentCustomer(null)}
+          onSent={() => { setWaDocumentCustomer(null); showToast('WhatsApp accepted the PDF. Track delivery in the WhatsApp Inbox.', 'success') }}
+          onTemplates={onNav ? () => { setWaDocumentCustomer(null); onNav('wa-templates') } : undefined} />}
 
         {/* Credit hold banner (migration 056). Shows when a customer is held;
             a super admin releases it here, which is the only way to unblock
