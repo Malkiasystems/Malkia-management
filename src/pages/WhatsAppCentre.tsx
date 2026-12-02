@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
-import { sendWhatsApp, type WaPurpose } from '../lib/wa'
+import { sendWhatsApp, sendWhatsAppAttachment, waAttachmentInfo, WA_ATTACHMENT_ACCEPT, type WaPurpose } from '../lib/wa'
 import { waShopReference } from '../lib/waShopReference'
 import {
   useWaInbox, refreshWaInbox, waMarkHandled, waMarkHandledBulk, waSetPriority,
@@ -258,6 +258,18 @@ export default function WhatsAppInbox() {
   const [sel, setSel] = useState<Contact | null>(null)
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [text, setText] = useState('')
+  const [attachment, setAttachment] = useState<{ phone: string; file: File; supportsCaption: boolean } | null>(null)
+  const [replyFeedback, setReplyFeedback] = useState<{ phone: string; message: string; warning?: boolean } | null>(null)
+  const attachmentInput = useRef<HTMLInputElement>(null)
+  const sending = useRef(false)
+  const selectedFile = attachment?.phone === sel?.phone ? attachment : null
+  const canCaption = !selectedFile || selectedFile.supportsCaption
+
+  useEffect(() => {
+    setAttachment(null)
+    setReplyFeedback(null)
+    setText('')
+  }, [sel?.phone])
   const [purpose, setPurpose] = useState<WaPurpose>('support')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -507,16 +519,48 @@ export default function WhatsAppInbox() {
     setJumpTick(x => x + 1)
   }
 
-  const send = async () => {
-    if (!sel || !text.trim()) return
-    setBusy(true); setErr('')
+  const chooseAttachment = (file?: File) => {
+    if (!file || !sel) return
+    setReplyFeedback(null)
     try {
-      await sendWhatsApp({ phone: sel.phone, body: text.trim(), purpose })
-      setText(''); setEmojiOpen(false)
-      await loadMsgs(sel.phone)
-      await refreshWaInbox() // a reply accepted by WhatsApp clears "needs reply" on the server
-    } catch (e: any) { setErr(e.message) }
-    setBusy(false)
+      setAttachment({ phone: sel.phone, file, ...waAttachmentInfo(file) })
+    } catch (error) {
+      setReplyFeedback({ phone: sel.phone, message: (error as Error).message })
+    }
+  }
+
+  const send = async () => {
+    if (!sel || !canType || sending.current || (!selectedFile && !text.trim())) return
+    const phone = sel.phone
+    const body = canCaption ? text.trim() : ''
+    if (selectedFile && body.length > 1024) {
+      setReplyFeedback({ phone, message: 'Shorten the photo caption to 1,024 characters or fewer.' })
+      return
+    }
+
+    sending.current = true
+    setBusy(true)
+    setReplyFeedback(null)
+    try {
+      let warning: string | null = null
+      if (selectedFile) {
+        warning = await sendWhatsAppAttachment({ phone, body, purpose, file: selectedFile.file })
+      } else {
+        await sendWhatsApp({ phone, body, purpose })
+      }
+      if (selRef.current?.phone === phone) {
+        if (canCaption) setText('')
+        setAttachment(null)
+        setEmojiOpen(false)
+        if (warning) setReplyFeedback({ phone, message: warning, warning: true })
+      }
+      await Promise.allSettled([loadMsgs(phone), refreshWaInbox()])
+    } catch (error) {
+      if (selRef.current?.phone === phone) setReplyFeedback({ phone, message: (error as Error).message })
+    } finally {
+      sending.current = false
+      setBusy(false)
+    }
   }
 
   const insertEmoji = (e: string) => {
@@ -930,8 +974,20 @@ export default function WhatsAppInbox() {
                   The 24 hour reply window is closed, so WhatsApp will reject a normal message. Call the customer on {sel.phone}{selWaiting ? ', then tap "Mark as handled".' : '.'}
                 </div>
               )}
+              {replyFeedback?.phone === sel.phone && (
+                <div role={replyFeedback.warning ? 'status' : 'alert'} style={{ padding: '8px 14px', color: t.danger, background: t.dangerBg }}>
+                  {replyFeedback.message}
+                </div>
+              )}
+              {selectedFile && (
+                <div style={{ padding: '8px 14px', color: t.text, background: t.panel2, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ overflowWrap: 'anywhere' }}>{selectedFile.file.name}</span>
+                  <button type="button" disabled={busy} onClick={() => { setAttachment(null); setReplyFeedback(null) }}>Remove attachment</button>
+                  {!canCaption && <small>Send any text as a separate reply.</small>}
+                </div>
+              )}
               <div style={{ padding: 12, borderTop: `1px solid ${t.border}`, background: t.panel, display: 'flex', gap: 8, position: 'relative' }}>
-                {emojiOpen && canType && (
+                {emojiOpen && canType && canCaption && !busy && (
                   <div role="dialog" aria-label="Emoji"
                     style={{ position: 'absolute', left: 12, bottom: 'calc(100% + 6px)', width: 372, maxWidth: 'calc(100% - 24px)', maxHeight: 300, overflowY: 'auto', zIndex: 20,
                       background: t.panel, border: `1px solid ${t.border}`, borderRadius: 12, padding: 10, boxShadow: '0 12px 34px rgba(0,0,0,.28)' }}>
@@ -948,20 +1004,32 @@ export default function WhatsAppInbox() {
                     ))}
                   </div>
                 )}
-                <button onClick={() => setEmojiOpen(o => !o)} disabled={!canType} title="Emoji" aria-label="Emoji"
+                <button onClick={() => setEmojiOpen(o => !o)} disabled={!canType || !canCaption || busy} title="Emoji" aria-label="Emoji"
                   style={{ width: 42, borderRadius: 999, border: `1px solid ${emojiOpen ? t.accent : t.border}`, background: t.input, fontSize: 19, cursor: canType ? 'pointer' : 'default', opacity: canType ? 1 : .5, padding: 0 }}>
                   🙂
                 </button>
-                <select value={purpose} onChange={e => setPurpose(e.target.value as WaPurpose)} disabled={!canType} title="Message type"
+                <select value={purpose} onChange={e => setPurpose(e.target.value as WaPurpose)} disabled={!canType || busy} title="Message type"
                   style={{ borderRadius: 999, border: `1px solid ${t.border}`, fontSize: 12.5, padding: '0 8px', background: t.input, color: t.text }}>
                   {(['support', 'order', 'receipt', 'tip', 'system', 'marketing'] as WaPurpose[]).map(p => <option key={p} value={p}>{p}</option>)}
                 </select>
-                <input ref={inputRef} value={text} onChange={e => setText(e.target.value)} disabled={!canType}
+                <input type="file" ref={attachmentInput} accept={WA_ATTACHMENT_ACCEPT} hidden
+                  onChange={event => {
+                    chooseAttachment(event.currentTarget.files?.[0])
+                    event.currentTarget.value = ''
+                  }} />
+                <button type="button" disabled={!canType || busy} title="Attach a file" aria-label="Attach a file"
+                  onClick={() => attachmentInput.current?.click()}
+                  style={{ width: 42, flexShrink: 0, borderRadius: 999, border: `1px solid ${t.border}`, background: t.input, color: t.text }}>
+                  <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                    <path d="m21 11-9 9a5 5 0 0 1-7-7l10-10a3.5 3.5 0 0 1 5 5L10 18a2 2 0 0 1-3-3l9-9" />
+                  </svg>
+                </button>
+                <input ref={inputRef} value={canCaption ? text : ''} onChange={e => setText(e.target.value)} disabled={!canType || !canCaption || busy}
                   onKeyDown={e => { if (e.key === 'Enter') send(); if (e.key === 'Escape') setEmojiOpen(false) }}
-                  placeholder={canType ? 'Type a reply...' : 'Reply window closed'}
-                  style={{ flex: 1, padding: '10px 16px', borderRadius: 999, border: `1px solid ${t.border}`, fontSize: 13.5, background: t.input, color: t.text, opacity: canType ? 1 : .6 }} />
-                <button disabled={busy || !text.trim() || !canType} onClick={send}
-                  style={{ padding: '10px 22px', borderRadius: 999, border: 'none', background: t.accent, color: t.accentText, fontWeight: 800, cursor: 'pointer', opacity: busy || !text.trim() || !canType ? .55 : 1 }}>
+                  placeholder={canType ? (selectedFile ? (canCaption ? 'Add a caption…' : 'Attachment ready to send') : 'Type a reply...') : 'Reply window closed'}
+                  style={{ flex: 1, minWidth: 0, padding: '10px 16px', borderRadius: 999, border: `1px solid ${t.border}`, fontSize: 13.5, background: t.input, color: t.text, opacity: canType ? 1 : .6 }} />
+                <button disabled={busy || (!selectedFile && !text.trim()) || !canType} onClick={send}
+                  style={{ padding: '10px 22px', borderRadius: 999, border: 'none', background: t.accent, color: t.accentText, fontWeight: 800, cursor: 'pointer', opacity: busy || (!selectedFile && !text.trim()) || !canType ? .55 : 1 }}>
                   {busy ? 'Sending...' : 'Send'}
                 </button>
               </div>
