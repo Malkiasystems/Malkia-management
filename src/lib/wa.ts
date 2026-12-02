@@ -21,6 +21,41 @@ export async function sendWhatsApp(opts: { phone: string; body: string; purpose?
   return j as { ok: true; id: string; twilio_sid: string }
 }
 
+export const WA_ATTACHMENT_ACCEPT = '.jpg,.jpeg,.png,.pdf,.mp3,.ogg,.opus,.mp4'
+
+export function waAttachmentInfo(file: File) {
+  const extension = file.name.split('.').pop()?.toLowerCase()
+  if (!extension || !WA_ATTACHMENT_ACCEPT.split(',').includes('.' + extension)) {
+    throw new Error('Choose a JPG, PNG, PDF, MP3, Ogg Opus, or MP4 file.')
+  }
+  const supportsCaption = ['jpg', 'jpeg', 'png'].includes(extension)
+  const maxMb = supportsCaption ? 5 : 16
+  if (!file.size) throw new Error('Choose a file that is not empty.')
+  if (file.size > maxMb * 1_000_000) throw new Error(`This attachment exceeds the ${maxMb} MB limit.`)
+  return { supportsCaption }
+}
+
+export async function sendWhatsAppAttachment(opts: { phone: string; body: string; purpose: WaPurpose; file: File }) {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session) throw new Error('Ingia tena MalkiaOS (session imeisha).')
+
+  const form = new FormData()
+  form.set('phone', opts.phone)
+  form.set('purpose', opts.purpose)
+  form.set('body', opts.body)
+  form.set('file', opts.file)
+
+  const response = await fetch(WA_SEND_URL + '-attachment', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${session.access_token}` },
+    body: form,
+  }).catch(() => { throw new Error('Could not confirm the send. Check the conversation before trying again.') })
+  const result = await response.json().catch(() => null)
+  if (response.status === 404) throw new Error('Attachment sending is unavailable on this deployment.')
+  if (!response.ok || result?.ok !== true) throw new Error(result?.error || 'Could not confirm the send. Check the conversation before trying again.')
+  return typeof result.warning === 'string' ? result.warning : null
+}
+
 /* Branded PDF receipt: wa-receipt renders the A5 PDF server-side, vaults it
    in the private receipts bucket, and ships it via wa-send as a document. */
 const WA_RECEIPT_URL = 'https://ebokhvibnypiomzqimfg.supabase.co/functions/v1/wa-receipt'
