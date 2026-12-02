@@ -35,6 +35,33 @@ export function waAttachmentInfo(file: File) {
   return { supportsCaption }
 }
 
+async function prepareWhatsAppPhoto(file: File): Promise<File> {
+  // Decode and re-encode as 8-bit sRGB JPEG. A valid JPEG/PNG container
+  // can still carry a color profile or pixel format WhatsApp cannot accept.
+  const image = await createImageBitmap(file).catch(() => {
+    throw new Error('Could not open this photo. Choose a readable JPG or PNG file.')
+  })
+  try {
+    const scale = Math.min(1, 2560 / Math.max(image.width, image.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(image.width * scale))
+    canvas.height = Math.max(1, Math.round(image.height * scale))
+    const ctx = canvas.getContext('2d', { alpha: false, colorSpace: 'srgb' })
+    if (!ctx) throw new Error('Could not prepare this photo.')
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9))
+    if (blob?.type !== 'image/jpeg' || !blob.size) throw new Error('Could not convert this photo to JPG.')
+    if (blob.size > 5_000_000) throw new Error('The converted photo exceeds 5 MB. Choose a smaller photo.')
+    return new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: blob.type })
+  } finally {
+    image.close()
+  }
+}
+
 export async function sendWhatsAppAttachment(opts: { phone: string; body: string; purpose: WaPurpose; file: File }) {
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) throw new Error('Ingia tena MalkiaOS (session imeisha).')
@@ -43,7 +70,8 @@ export async function sendWhatsAppAttachment(opts: { phone: string; body: string
   form.set('phone', opts.phone)
   form.set('purpose', opts.purpose)
   form.set('body', opts.body)
-  form.set('file', opts.file)
+  const { supportsCaption } = waAttachmentInfo(opts.file)
+  form.set('file', supportsCaption ? await prepareWhatsAppPhoto(opts.file) : opts.file)
 
   const response = await fetch(WA_SEND_URL + '-attachment', {
     method: 'POST',
