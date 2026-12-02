@@ -25,6 +25,7 @@ interface Tpl {
   needs_resend?: boolean; resubmitted_at?: string | null; meta_name?: string | null
 }
 const SLOT_LABEL: Record<string, string> = {
+  statement_pdf: 'Account statement (PDF)',
   back_in_stock: 'Waiting list: back in stock with offer', receipt_pdf: 'Receipt (PDF)', receipt_text: 'Receipt (text)',
   invoice_pdf: 'Invoice: on credit, with a pay-by date (PDF)', payslip: 'Payslip',
   invoice_thanks_pdf: 'Invoice: pay on delivery or already paid (PDF)', invoice_part_pdf: 'Invoice: part paid (PDF)',
@@ -71,6 +72,7 @@ const WAITLIST_PRESET = {
   buttons: [{ title: 'Ndiyo, niwekee', id: 'hold' }, { title: 'Nipigie simu', id: 'call' }, { title: 'Sihitaji tena', id: 'no' }],
 }
 const BLANK_MEANING: Record<string, string[]> = {
+  statement_pdf: ['statement date', 'closing balance'],
   back_in_stock: ['customer first name', 'product', 'discount percent', 'price after discount'],
   invoice_thanks_pdf: ['invoice number', 'total'],
   invoice_part_pdf: ['invoice number', 'total', 'amount paid', 'balance', 'when the balance is due'],
@@ -86,10 +88,16 @@ const INVOICE_PART_PRESET = {
   body: 'Invoice yako {{1}} \u00b7 Jumla TZS {{2}} \u00b7 Umelipa TZS {{3}}. Salio TZS {{4}} lilipwe {{5}}. Hifadhi invoice hii kwa kumbukumbu zako. Asante kwa kuwa mshirika wa Malkia.',
   samples: { '1': 'SI-10-0392', '2': '224,250', '3': '100,000', '4': '124,250', '5': 'kabla ya 19/11/2026' } as Record<string, string>, buttons: [] as { title: string; id: string }[],
 }
-const PDF_SLOTS = ['invoice_thanks_pdf', 'invoice_part_pdf']
-const PRESETS: Record<string, typeof WAITLIST_PRESET> = { back_in_stock: WAITLIST_PRESET, invoice_thanks_pdf: INVOICE_THANKS_PRESET, invoice_part_pdf: INVOICE_PART_PRESET }
+const STATEMENT_PRESET = {
+  slot: 'statement_pdf', name: 'malkia_account_statement_sw', category: 'UTILITY',
+  body: 'Taarifa ya akaunti yako hadi {{1}} imeambatishwa. Salio la akaunti ni TZS {{2}}. Tafadhali hifadhi taarifa hii kwa kumbukumbu zako.',
+  samples: { '1': '2026-12-01', '2': '125,000' }, buttons: [],
+}
+const PDF_SLOTS = ['statement_pdf', 'invoice_thanks_pdf', 'invoice_part_pdf']
+const PRESETS: Record<string, typeof WAITLIST_PRESET> = { statement_pdf: STATEMENT_PRESET, back_in_stock: WAITLIST_PRESET, invoice_thanks_pdf: INVOICE_THANKS_PRESET, invoice_part_pdf: INVOICE_PART_PRESET }
 const clonePreset = (slot: string) => { const pr = PRESETS[slot]; return { ...pr, attach: '', samples: { ...pr.samples }, buttons: pr.buttons.map(b => ({ ...b })) } }
 const PRESET_NOTE: Record<string, string> = {
+  statement_pdf: 'Customers can receive their account statement after Meta approves this template.',
   back_in_stock: 'The waiting-list message has not been created yet. Until it is, staff cannot tell waiting customers that a product is back.',
   invoice_thanks_pdf: 'The invoice message for dealers who pay on delivery or have already paid has not been created yet. Until Meta approves it, they keep getting the "pay before" message.',
   invoice_part_pdf: 'The invoice message for dealers who paid part has not been created yet. Until Meta approves it, they keep getting the "pay before" message.',
@@ -299,11 +307,12 @@ export default function WaBusinessTemplates() {
                 <option value="">Not assigned yet (for a future feature)</option>
                 <option value="back_in_stock">{SLOT_LABEL.back_in_stock}</option>
                 <option value="invoice_thanks_pdf">{SLOT_LABEL.invoice_thanks_pdf}</option>
+                <option value="statement_pdf">{SLOT_LABEL.statement_pdf}</option>
                 <option value="invoice_part_pdf">{SLOT_LABEL.invoice_part_pdf}</option>
               </select>
               {draft.slot && BLANK_MEANING[draft.slot] && (
                 <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 5, lineHeight: 1.5 }}>
-                  Keep exactly {BLANK_MEANING[draft.slot].length} blanks in this order: {BLANK_MEANING[draft.slot].map((m, i) => `{{${i + 1}}} ${m}`).join(', ')}. The system fills them in for each customer.{isPdfSlot ? ' The invoice PDF is attached automatically.' : ''}
+                  Keep exactly {BLANK_MEANING[draft.slot].length} blanks in this order: {BLANK_MEANING[draft.slot].map((m, i) => `{{${i + 1}}} ${m}`).join(', ')}. The system fills them in for each customer.{isPdfSlot ? ' The PDF is attached automatically.' : ''}
                 </div>
               )}
               <label style={lbl}>Name (lowercase, no spaces)</label>
@@ -360,7 +369,7 @@ export default function WaBusinessTemplates() {
                 {(isPdfSlot || ownPdf) && (
                   <div style={{ background: '#fff', color: '#111B21', borderRadius: 10, padding: '8px 11px', marginTop: 5, fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, boxShadow: '0 1px 1px rgba(0,0,0,.12)' }}>
                     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B42318" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>
-                    {isPdfSlot ? 'The invoice PDF' : 'A PDF document'}
+                    {isPdfSlot && draft.slot !== 'statement_pdf' ? 'The invoice PDF' : 'A PDF document'}
                   </div>
                 )}
                 {draft.buttons.filter(b => b.title.trim()).map((b, i) => (
