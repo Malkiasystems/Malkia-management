@@ -32,12 +32,17 @@ async function request<T>(body: Record<string, unknown>): Promise<T> {
   return data as T
 }
 
-export default function CustomerDocumentDialog({ customer, onClose, onSent, onTemplates }: {
-  customer: { id: string; name: string; company: string; whatsapp: string }
-  onClose: () => void
-  onSent: () => void
-  onTemplates?: () => void
-}) {
+export default function CustomerDocumentDialog(
+  { customer, onClose, onSent, onTemplates, initialKind, templateName, onBack }: {
+    customer: { id: string; name: string; company?: string | null; whatsapp?: string | null }
+    onClose: () => void
+    onSent: () => void
+    initialKind?: Kind
+    templateName?: string
+    onBack?: () => void
+    onTemplates?: () => void
+  },
+) {
   const modal = useRef<HTMLDialogElement>(null)
   const sending = useRef(false)
   const intent = useRef('')
@@ -57,18 +62,24 @@ export default function CustomerDocumentDialog({ customer, onClose, onSent, onTe
     request<Options>({ action: 'options', customerId: customer.id }).then((value) => {
       if (!live) return
       setOptions(value)
-      setKind(value.documents.find((d) => d.template)?.kind || value.documents[0]?.kind || 'statement')
+      setKind(
+        initialKind || value.documents.find((d) => d.template)?.kind || value.documents[0]?.kind ||
+          'statement',
+      )
     }).catch((e) => {
       if (live) setError(e.message)
     })
     return () => {
       live = false
     }
-  }, [customer.id, reload])
-  const documents = options?.documents.filter((d) => d.kind === kind) || []
+  }, [customer.id, reload, initialKind])
+  const documents =
+    options?.documents.filter((d) => d.kind === kind && (!templateName || d.template === templateName)) || []
   const doc = documents.find((d) => d.id === chosen) || documents.find((d) => d.template) || documents[0]
   const statement = kind === 'statement'
-  const template = statement ? options?.statementTemplate : doc?.template
+  const template = statement
+    ? (templateName && templateName !== options?.statementTemplate ? null : options?.statementTemplate)
+    : doc?.template
   const documentId = statement ? 'statement' : doc?.id
   const canSend = !!(options && template && documentId && (!statement || options.canStatement))
 
@@ -86,6 +97,7 @@ export default function CustomerDocumentDialog({ customer, onClose, onSent, onTe
         documentId,
         expectedPhone: options.phone,
         expectedTemplate: template,
+        requireTemplate: !!templateName,
         expectedDate: options.date,
       })
       onSent()
@@ -107,6 +119,7 @@ export default function CustomerDocumentDialog({ customer, onClose, onSent, onTe
       }}
     >
       <header>
+        {onBack && <button className='btn btn-ghost btn-sm' disabled={busy} onClick={onBack}>Back</button>}
         <h2 id='customer-wa-title'>Send via WhatsApp</h2>
         <button
           type='button'
@@ -125,7 +138,7 @@ export default function CustomerDocumentDialog({ customer, onClose, onSent, onTe
       {!options && !error && <p role='status'>Loading documents and templates…</p>}
       {options && (
         <>
-          <fieldset disabled={busy}>
+          <fieldset disabled={busy} hidden={!!templateName}>
             <legend>Document type</legend>
             <div className='cust-wa-kinds'>
               {(Object.keys(labels) as Kind[]).map((k) => (
@@ -172,7 +185,11 @@ export default function CustomerDocumentDialog({ customer, onClose, onSent, onTe
                 </select>
               </label>
             )
-            : <p role='status'>No posted {kind}s for this customer.</p>}
+            : (
+              <p role='status'>
+                No posted {kind}s for this customer{templateName ? ' using this template' : ''}.
+              </p>
+            )}
           {statement && !options.canStatement
             ? <p role='status'>Accounting access is required to send a statement.</p>
             : (statement || doc) &&

@@ -27,6 +27,8 @@
 // ════════════════════════════════════════════════════════════════════════════
 
 import { useState, useEffect, useMemo } from 'react'
+import ContactWhatsAppDialog from '../customers/ContactWhatsAppDialog'
+import Toast from '../../components/Toast'
 import { localIso } from '../../lib/utils'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/useAuth'
@@ -64,7 +66,6 @@ const SAMPLE_CUSTOMER: MergeCustomer = {
 
 
 export default function WhatsAppTemplates({ onNav }: Props) {
-  void onNav
   const { user } = useAuth()
 
   // ─── List state ──────────────────────────────────────────────────────
@@ -85,6 +86,7 @@ export default function WhatsAppTemplates({ onNav }: Props) {
   const [editorError, setEditorError] = useState<string | null>(null)
 
   // ─── Sender modal state ──────────────────────────────────────────────
+  const [sentNotice, setSentNotice] = useState(false)
   const [senderOpen, setSenderOpen] = useState(false)
   const [senderTemplateId, setSenderTemplateId] = useState<string | null>(null)
   const [senderCustomer, setSenderCustomer] = useState<MergeCustomer | null>(null)
@@ -290,6 +292,8 @@ export default function WhatsAppTemplates({ onNav }: Props) {
     setSenderOpen(false)
     setSenderTemplateId(null)
     setSenderCustomer(null)
+    setDocumentUrls({})
+    setPreferredCategory(null)
     setCustomerSearchQ('')
     setCustomerSearchResults([])
   }
@@ -436,6 +440,7 @@ export default function WhatsAppTemplates({ onNav }: Props) {
   // RENDER
   // ════════════════════════════════════════════════════════════════════
 
+  const useBusinessSender = !senderTemplateId && Object.keys(documentUrls).length === 0
   return (
     <div style={{ padding: '24px 32px', maxWidth: 1200, margin: '0 auto' }}>
       {/* Header */}
@@ -660,15 +665,19 @@ export default function WhatsAppTemplates({ onNav }: Props) {
       )}
 
       {/* ───────────────────────── SENDER MODAL ───────────────────────── */}
-      {senderOpen && (
+      {sentNotice && <Toast message="Message accepted. Track delivery in the WhatsApp Inbox." type="success" onClose={()=>setSentNotice(false)}/>}
+      {senderOpen && useBusinessSender && senderCustomer && <ContactWhatsAppDialog key={senderCustomer.id}
+        customer={senderCustomer} onClose={closeSender} onSent={()=>{closeSender();setSentNotice(true)}}
+        onTemplates={onNav ? ()=>{closeSender();onNav('wa-templates')} : undefined}/>}
+      {senderOpen && !(useBusinessSender && senderCustomer) && (
         <Modal onClose={() => !senderSending && closeSender()}>
           <div style={{ padding: 24, width: 640, maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 16 }}>
-              Send template via WhatsApp
+              {useBusinessSender ? 'Choose a WhatsApp contact' : 'Send template via WhatsApp'}
             </div>
 
             {/* Step 1: Template */}
-            <div style={{ marginBottom: 16 }}>
+            {!useBusinessSender && <div style={{ marginBottom: 16 }}>
               <label style={modalLabel}>1. Template</label>
               {preferredCategory && (
                 <div style={{ fontSize: 10, color: 'var(--text3)', marginBottom: 4 }}>
@@ -713,11 +722,11 @@ export default function WhatsAppTemplates({ onNav }: Props) {
                   })
                 })()}
               </select>
-            </div>
+            </div>}
 
             {/* Step 2: Customer */}
             <div style={{ marginBottom: 16 }}>
-              <label style={modalLabel}>2. Customer</label>
+              <label style={modalLabel}>{useBusinessSender ? 'Customer' : '2. Customer'}</label>
               {senderCustomer ? (
                 <div style={{
                   background: 'var(--surface2)', border: '1px solid var(--border)',
@@ -825,7 +834,7 @@ export default function WhatsAppTemplates({ onNav }: Props) {
               <button onClick={closeSender} disabled={senderSending} style={cancelBtn}>
                 Cancel
               </button>
-              <button
+              {!useBusinessSender && <button
                 onClick={handleOpenWhatsApp}
                 disabled={senderSending || !senderTemplate || !senderCustomer || !!senderBlocked}
                 style={{
@@ -835,7 +844,7 @@ export default function WhatsAppTemplates({ onNav }: Props) {
                 }}
               >
                 {senderSending ? 'Opening…' : 'Open WhatsApp Web'}
-              </button>
+              </button>}
             </div>
           </div>
         </Modal>

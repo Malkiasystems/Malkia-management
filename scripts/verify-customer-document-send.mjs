@@ -49,6 +49,8 @@ Deno.test('customer document chooser, PDF dispatch, retries and provider trackin
   }
   let accounting = true
   let failSend = false
+  const inbound = []
+  const contacts = []
   const claims = []
   const outbound = []
   const files = []
@@ -104,6 +106,8 @@ Deno.test('customer document chooser, PDF dispatch, retries and provider trackin
       vouchers,
       customer_ledger_entries: ledger,
       wa_templates: templates,
+      wa_messages: inbound,
+      wa_contacts: contacts,
       system_settings: templates.map((t) => ({ key: 'wa_template_' + t.slot, value: { sid: t.sid } })),
     }
     assert.ok(table in db, 'unexpected table ' + table)
@@ -159,7 +163,10 @@ Deno.test('customer document chooser, PDF dispatch, retries and provider trackin
     for (const [i, fn] of [[0, 'wa-risiti'], [2, 'wa-invoice']]) {
       const p = payload(vouchers[i].id, opts.documents.find((d) => d.id === vouchers[i].id).template)
       assert.equal((await call(p)).data.accepted, true)
-      assert.deepEqual(requests.at(-1), { fn, data: { ref: vouchers[i].ref } })
+      assert.deepEqual(requests.at(-1), {
+        fn,
+        data: { ref: vouchers[i].ref, expected_phone: customer.whatsapp },
+      })
     }
     const receipt = payload(vouchers[1].id, 'receipt_pdf')
     const results = await Promise.all([call(receipt), call(receipt)])
@@ -192,6 +199,105 @@ Deno.test('customer document chooser, PDF dispatch, retries and provider trackin
     assert.equal((await call(failed)).status, 409)
     assert.equal(claims.find((c) => c.id === failed.requestId).accepted, false)
     assert.equal(outbound.length, 4)
+
+    failSend = false
+    const textTpl = { ...template('check_in'), id: crypto.randomUUID(), has_media: false }
+    const imageTpl = {
+      ...template('product_photo'),
+      id: crypto.randomUUID(),
+      media_kind: 'image',
+      meta_category: 'MARKETING',
+    }
+    const pdfTpl = { ...template('guide'), id: crypto.randomUUID(), media_kind: 'pdf' }
+    templates.push(textTpl, imageTpl, pdfTpl, { ...template('rejected'), status: 'rejected' }, {
+      ...template('inactive'),
+      is_active: false,
+    }, template('payslip'))
+    customer.whatsapp = '0712345678'
+    const recipient = '+255712345678'
+    const inspect = () => call({ action: 'message-options' })
+    const choices = (await inspect()).data
+    assert.equal(choices.phone, recipient)
+    assert.equal(choices.windowEndsAt, null)
+    assert.equal(choices.marketing, false)
+    assert.equal(choices.templates.some((t) => ['payslip', 'inactive', 'rejected'].includes(t.name)), false)
+    const reply = {
+      action: 'send-message',
+      mode: 'reply',
+      expectedPhone: recipient,
+      text: 'Hello',
+      requestId: crypto.randomUUID(),
+    }
+    const templ = (t) => ({
+      action: 'send-message',
+      mode: 'template',
+      expectedPhone: recipient,
+      templateId: t.id,
+      templateSid: t.sid,
+      variables: { '1': 'A', '2': '200' },
+      requestId: crypto.randomUUID(),
+    })
+    assert.equal((await call(reply)).status, 409)
+    const closedTemplate = templ(textTpl)
+    assert.equal((await call(closedTemplate)).data.accepted, true)
+    assert.equal(requests.at(-1).data.body, 'Document A TZS 200')
+    assert.equal(requests.at(-1).data.content_sid, textTpl.sid)
+    assert.equal((await call({ ...closedTemplate, templateSid: 'superseded' })).status, 409)
+    assert.equal((await call({ ...templ(textTpl), variables: {} })).status, 400)
+    assert.equal((await call(templ(imageTpl))).status, 403)
+    inbound.push({
+      phone: recipient,
+      direction: 'in',
+      created_at: new Date(Date.now() - 60 * 1000).toISOString(),
+    })
+    assert.ok(Date.parse((await inspect()).data.windowEndsAt) > Date.now())
+    assert.equal((await call(reply)).data.accepted, true)
+    assert.deepEqual(requests.at(-1).data, {
+      phone: recipient,
+      name: customer.company,
+      source: 'malkiaos',
+      body: 'Hello',
+      purpose: 'support',
+    })
+    const count = requests.length
+    assert.equal((await call(reply)).data.accepted, true)
+    assert.equal(requests.length, count)
+    inbound[0].created_at = new Date(Date.now() - 86400001).toISOString()
+    assert.equal((await call({ ...reply, requestId: crypto.randomUUID() })).status, 409)
+    contacts.push({ phone: recipient, consent_marketing: true })
+    assert.equal((await inspect()).data.marketing, true)
+    customer.stage_paused = true
+    assert.equal((await call(templ(imageTpl))).status, 403)
+    customer.stage_paused = false
+    assert.equal((await call(templ(imageTpl))).status, 400)
+    const withFile = async (t, file) => {
+      const data = new FormData()
+      data.set('message', JSON.stringify({ ...templ(t), customerId }))
+      data.set('attachment', file)
+      return await handler(
+        new Request('https://demo.invalid', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer test-token' },
+          body: data,
+        }),
+      )
+    }
+    assert.equal((await withFile(imageTpl, new File(['wrong'], 'x.png', { type: 'image/png' }))).status, 400)
+    const testPdf = await PDFDocument.create()
+    testPdf.addPage()
+    assert.equal(
+      (await withFile(pdfTpl, new File([await testPdf.save()], 'guide.pdf', { type: 'application/pdf' })))
+        .status,
+      200,
+    )
+    assert.match(requests.at(-1).data.variables['3'], /test.pdf/)
+    const documentChosen = {
+      ...payload(vouchers[2].id, 'invoice_part_pdf'),
+      expectedPhone: customer.whatsapp,
+      requireTemplate: true,
+    }
+    assert.equal((await call(documentChosen)).data.accepted, true)
+    assert.equal(requests.at(-1).data.required_template_sid, 'sid-invoice_part_pdf')
   } finally {
     Deno.serve = serveOriginal
     globalThis.fetch = fetchOriginal

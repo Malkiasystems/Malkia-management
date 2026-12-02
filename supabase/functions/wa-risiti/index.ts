@@ -328,6 +328,7 @@ Deno.serve(async (req) => {
   if (v.type === "sales_invoice") return json({ error: `${ref} is a sales invoice (wa-risiti sends cash-sale receipts only; use wa-invoice)`, code: "not_cash_sale" }, 400)
   const cust: any = Array.isArray(v.customers) ? v.customers[0] : v.customers
   const phone = cust?.whatsapp
+  if (okKey && b.expected_phone && b.expected_phone !== phone) return json({ error: "The recipient changed. Reopen the chooser." }, 409)
   if (!phone) return json({ error: "customer has no whatsapp number" }, 400)
 
   const join = await joinUrlFor(cust, v.ref)
@@ -344,6 +345,7 @@ Deno.serve(async (req) => {
     method: "POST",
     headers: { "content-type": "application/json", "x-internal-key": internalKey },
     body: JSON.stringify({
+      ...(okKey && b.required_template_sid ? { required_template_sid: b.required_template_sid } : {}),
       phone, purpose: "receipt", name: cust?.name, body: caption, media_url: signed.signedUrl, source: "malkiaos",
       tpl: { key: "wa_template_receipt_pdf", vars: { "1": v.ref, "2": totalFmt, "3": signed.signedUrl } },
     }),
