@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
-import { sendWhatsApp, sendWhatsAppAttachment, waAttachmentInfo, WA_ATTACHMENT_ACCEPT, type WaPurpose } from '../lib/wa'
+import { sendWhatsApp, sendWhatsAppAttachment, waAttachmentInfo, WA_ATTACHMENT_ACCEPT, type WaPurpose, type WaUploadProgress } from '../lib/wa'
 import { waShopReference } from '../lib/waShopReference'
 import {
   useWaInbox, refreshWaInbox, waMarkHandled, waMarkHandledBulk, waSetPriority,
@@ -156,6 +156,16 @@ const NO_TEXT = '[Voice note, photo or sticker]'
 /* media: files live in the private wa-media bucket; the app opens them through
    short-lived signed links, cached so a thread does not re-request them */
 const MEDIA_LABEL = /^\[(Voice note|Photo|Video|Document|Sticker|Contact)\]\s?/
+const ATTACHMENT_PURPOSES = ['support', 'order', 'receipt', 'tip', 'system', 'marketing'] as const
+type AttachmentPurpose = typeof ATTACHMENT_PURPOSES[number]
+
+function retryableAttachment(message: Msg): { path: string; purpose: AttachmentPurpose } | null {
+  if (message.direction !== 'out' || message.status !== 'failed' || message.media_status !== 'stored' ||
+      !message.media_path?.startsWith('outbound/')) return null
+  const purpose = ATTACHMENT_PURPOSES.find(purpose => purpose === message.purpose)
+  return purpose ? { path: message.media_path, purpose } : null
+}
+
 const signedCache = new Map<string, { url: string; until: number }>()
 async function signedMediaUrl(path: string): Promise<string | null> {
   const hit = signedCache.get(path)
@@ -260,10 +270,18 @@ export default function WhatsAppInbox() {
   const [text, setText] = useState('')
   const [attachment, setAttachment] = useState<{ phone: string; file: File; supportsCaption: boolean } | null>(null)
   const [replyFeedback, setReplyFeedback] = useState<{ phone: string; message: string; warning?: boolean } | null>(null)
+  const [upload, setUpload] = useState<{ phone: string; stage: WaUploadProgress } | null>(null)
+  const [retryingId, setRetryingId] = useState<string | null>(null)
+  const [retriedIds, setRetriedIds] = useState<ReadonlySet<string>>(() => new Set())
   const attachmentInput = useRef<HTMLInputElement>(null)
   const sending = useRef(false)
   const selectedFile = attachment?.phone === sel?.phone ? attachment : null
   const canCaption = !selectedFile || selectedFile.supportsCaption
+  const uploadStage = upload?.phone === sel?.phone ? upload?.stage : undefined
+  const uploadLabel = typeof uploadStage === 'number'
+    ? `Uploading attachment… ${uploadStage}%`
+    : uploadStage === 'processing' ? 'Upload complete. Sending to WhatsApp…'
+    : uploadStage === 'uploading' ? 'Uploading attachment…' : 'Preparing attachment…'
 
   useEffect(() => {
     setAttachment(null)
@@ -529,11 +547,18 @@ export default function WhatsAppInbox() {
     }
   }
 
-  const send = async () => {
-    if (!sel || !canType || sending.current || (!selectedFile && !text.trim())) return
+  const send = async (retry?: Msg) => {
+    if (!sel || !canType || sending.current) return
     const phone = sel.phone
-    const body = canCaption ? text.trim() : ''
-    if (selectedFile && body.length > 1024) {
+    const retryInfo = retry ? retryableAttachment(retry) : null
+    if (retry && (!retryInfo || retriedIds.has(retry.id))) return
+    if (!retry && !selectedFile && !text.trim()) return
+
+    const storedCaption = retry?.body?.trim() || ''
+    const body = retry
+      ? (/^\[(Photo|Document|Voice note|Video)\]$/.test(storedCaption) ? '' : storedCaption)
+      : canCaption ? text.trim() : ''
+    if ((selectedFile || retryInfo) && body.length > 1024) {
       setReplyFeedback({ phone, message: 'Shorten the photo caption to 1,024 characters or fewer.' })
       return
     }
@@ -541,25 +566,46 @@ export default function WhatsAppInbox() {
     sending.current = true
     setBusy(true)
     setReplyFeedback(null)
+    if (retry) setRetryingId(retry.id)
+    const onProgress = (stage: WaUploadProgress) => setUpload({ phone, stage })
     try {
+      let file = selectedFile?.file
+      if (retryInfo) {
+        onProgress('preparing')
+        const url = await signedMediaUrl(retryInfo.path)
+        if (!url) throw new Error('Could not open the original attachment.')
+        const response = await fetch(url)
+        if (!response.ok) throw new Error('Could not open the original attachment.')
+        const blob = await response.blob()
+        const filename = retryInfo.path.split('/').pop() || ''
+        file = new File([blob], filename, { type: blob.type })
+      }
+
       let warning: string | null = null
-      if (selectedFile) {
-        warning = await sendWhatsAppAttachment({ phone, body, purpose, file: selectedFile.file })
+      if (file) {
+        warning = await sendWhatsAppAttachment({ phone, body, purpose: retryInfo?.purpose ?? purpose, file, onProgress })
       } else {
         await sendWhatsApp({ phone, body, purpose })
       }
+      if (retry) setRetriedIds(ids => new Set(ids).add(retry.id))
       if (selRef.current?.phone === phone) {
-        if (canCaption) setText('')
-        setAttachment(null)
-        setEmojiOpen(false)
+        if (!retry) {
+          if (canCaption) setText('')
+          setAttachment(null)
+          setEmojiOpen(false)
+        }
         if (warning) setReplyFeedback({ phone, message: warning, warning: true })
+        else if (retry) setReplyFeedback({ phone, message: 'Attachment submitted again. Check the new message for delivery status.', warning: true })
       }
+      setUpload(null)
       await Promise.allSettled([loadMsgs(phone), refreshWaInbox()])
     } catch (error) {
       if (selRef.current?.phone === phone) setReplyFeedback({ phone, message: (error as Error).message })
     } finally {
       sending.current = false
       setBusy(false)
+      setUpload(null)
+      setRetryingId(null)
     }
   }
 
@@ -941,6 +987,7 @@ export default function WhatsAppInbox() {
                   const showDay = day !== lastDay
                   lastDay = day
                   const flash = flashId === m.id
+                  const canResend = !!retryableAttachment(m) && !retriedIds.has(m.id)
                   return (
                     <div key={m.id} style={{ display: 'contents' }}>
                       {showDay && <div style={{ alignSelf: 'center', fontSize: 11, fontWeight: 700, color: t.text2, background: t.panel, border: `1px solid ${t.border}`, borderRadius: 999, padding: '3px 12px', margin: '6px 0 2px' }}>{day}</div>}
@@ -959,6 +1006,13 @@ export default function WhatsAppInbox() {
                           <span title={stamp(m.created_at)}>{hhmm(m.created_at)}</span>
                           {out && <span>{m.purpose}{isTpl ? ' · template' : ''}</span>}
                           {tick(m)}
+                          {canResend && (
+                            <button type="button" disabled={!canType || busy} onClick={() => void send(m)}
+                              title={canType ? 'Resend this attachment' : 'The reply window is closed'}
+                              style={{ border: 0, borderRadius: 4, background: 'transparent', color: 'inherit', font: 'inherit', fontWeight: 800, textDecoration: 'underline', padding: '0 3px', cursor: canType && !busy ? 'pointer' : 'default' }}>
+                              {retryingId === m.id ? 'Resending…' : 'Resend'}
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -975,8 +1029,16 @@ export default function WhatsAppInbox() {
                 </div>
               )}
               {replyFeedback?.phone === sel.phone && (
-                <div role={replyFeedback.warning ? 'status' : 'alert'} style={{ padding: '8px 14px', color: t.danger, background: t.dangerBg }}>
+                <div role={replyFeedback.warning ? 'status' : 'alert'} style={{ padding: '8px 14px', color: replyFeedback.warning ? t.text : t.danger, background: replyFeedback.warning ? t.panel2 : t.dangerBg }}>
                   {replyFeedback.message}
+                </div>
+              )}
+              {uploadStage !== undefined && (
+                <div style={{ padding: '8px 14px', background: t.panel2, color: t.text, fontSize: 12 }}>
+                  <div role="status">{uploadLabel}</div>
+                  <progress aria-label="Attachment upload" max={100}
+                    value={typeof uploadStage === 'number' ? uploadStage : uploadStage === 'processing' ? 100 : undefined}
+                    style={{ display: 'block', width: '100%', marginTop: 4, accentColor: t.accent }} />
                 </div>
               )}
               {selectedFile && (
@@ -1010,7 +1072,7 @@ export default function WhatsAppInbox() {
                 </button>
                 <select value={purpose} onChange={e => setPurpose(e.target.value as WaPurpose)} disabled={!canType || busy} title="Message type"
                   style={{ borderRadius: 999, border: `1px solid ${t.border}`, fontSize: 12.5, padding: '0 8px', background: t.input, color: t.text }}>
-                  {(['support', 'order', 'receipt', 'tip', 'system', 'marketing'] as WaPurpose[]).map(p => <option key={p} value={p}>{p}</option>)}
+                  {ATTACHMENT_PURPOSES.map(p => <option key={p} value={p}>{p}</option>)}
                 </select>
                 <input type="file" ref={attachmentInput} accept={WA_ATTACHMENT_ACCEPT} hidden
                   onChange={event => {
@@ -1028,7 +1090,7 @@ export default function WhatsAppInbox() {
                   onKeyDown={e => { if (e.key === 'Enter') send(); if (e.key === 'Escape') setEmojiOpen(false) }}
                   placeholder={canType ? (selectedFile ? (canCaption ? 'Add a caption…' : 'Attachment ready to send') : 'Type a reply...') : 'Reply window closed'}
                   style={{ flex: 1, minWidth: 0, padding: '10px 16px', borderRadius: 999, border: `1px solid ${t.border}`, fontSize: 13.5, background: t.input, color: t.text, opacity: canType ? 1 : .6 }} />
-                <button disabled={busy || (!selectedFile && !text.trim()) || !canType} onClick={send}
+                <button disabled={busy || (!selectedFile && !text.trim()) || !canType} onClick={() => void send()}
                   style={{ padding: '10px 22px', borderRadius: 999, border: 'none', background: t.accent, color: t.accentText, fontWeight: 800, cursor: 'pointer', opacity: busy || (!selectedFile && !text.trim()) || !canType ? .55 : 1 }}>
                   {busy ? 'Sending...' : 'Send'}
                 </button>

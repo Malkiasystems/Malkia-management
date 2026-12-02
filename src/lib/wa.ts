@@ -62,7 +62,16 @@ async function prepareWhatsAppPhoto(file: File): Promise<File> {
   }
 }
 
-export async function sendWhatsAppAttachment(opts: { phone: string; body: string; purpose: WaPurpose; file: File }) {
+export type WaUploadProgress = 'preparing' | 'uploading' | 'processing' | number
+
+export async function sendWhatsAppAttachment(opts: {
+  phone: string
+  body: string
+  purpose: WaPurpose
+  file: File
+  onProgress?: (progress: WaUploadProgress) => void
+}) {
+  opts.onProgress?.('preparing')
   const { data: { session } } = await supabase.auth.getSession()
   if (!session) throw new Error('Ingia tena MalkiaOS (session imeisha).')
 
@@ -73,15 +82,32 @@ export async function sendWhatsAppAttachment(opts: { phone: string; body: string
   const { supportsCaption } = waAttachmentInfo(opts.file)
   form.set('file', supportsCaption ? await prepareWhatsAppPhoto(opts.file) : opts.file)
 
-  const response = await fetch(WA_SEND_URL + '-attachment', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${session.access_token}` },
-    body: form,
-  }).catch(() => { throw new Error('Could not confirm the send. Check the conversation before trying again.') })
-  const result = await response.json().catch(() => null)
-  if (response.status === 404) throw new Error('Attachment sending is unavailable on this deployment.')
-  if (!response.ok || result?.ok !== true) throw new Error(result?.error || 'Could not confirm the send. Check the conversation before trying again.')
-  return typeof result.warning === 'string' ? result.warning : null
+  return new Promise<string | null>((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    const uncertain = 'Could not confirm the send. Check the conversation before trying again.'
+    request.upload.onprogress = event => {
+      if (event.lengthComputable && event.total > 0) {
+        opts.onProgress?.(Math.min(100, Math.floor(event.loaded / event.total * 100)))
+      }
+    }
+    request.upload.onload = () => opts.onProgress?.('processing')
+    request.onerror = request.onabort = request.ontimeout = () => reject(new Error(uncertain))
+    request.onload = () => {
+      const result = request.response
+      if (request.status === 404) {
+        reject(new Error('Attachment sending is unavailable on this deployment.'))
+      } else if (request.status < 200 || request.status >= 300 || result?.ok !== true) {
+        reject(new Error(typeof result?.error === 'string' ? result.error : uncertain))
+      } else {
+        resolve(typeof result.warning === 'string' ? result.warning : null)
+      }
+    }
+    request.open('POST', WA_SEND_URL + '-attachment')
+    request.responseType = 'json'
+    request.setRequestHeader('Authorization', `Bearer ${session.access_token}`)
+    opts.onProgress?.('uploading')
+    request.send(form)
+  })
 }
 
 /* Branded PDF receipt: wa-receipt renders the A5 PDF server-side, vaults it
