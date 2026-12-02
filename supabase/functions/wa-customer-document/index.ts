@@ -1,4 +1,5 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
+import { contactMessage, readMessageInput } from './messages.ts'
 import { accountPdf } from './pdf.ts'
 import {
   currentTemplate,
@@ -97,17 +98,49 @@ Deno.serve(async (req) => {
     if (inbox.data !== true || customers.data !== true) {
       return reply({ error: 'Customer and WhatsApp Inbox access are required.' }, 403)
     }
-    const b = await req.json().catch(() => null)
-    if (!b || !uuid.test(b.customerId) || !['options', 'send'].includes(b.action)) {
+    const { input: b, file } = await readMessageInput(req).catch(() => ({ input: null, file: null }))
+    if (
+      !b || !uuid.test(b.customerId) ||
+      !['options', 'send', 'message-options', 'send-message'].includes(b.action)
+    ) {
       return reply({ error: 'Choose a customer.' }, 400)
     }
     const { data: c, error } = await caller.from('customers').select(
-      'id,name,company,customer_number,whatsapp,no_contact',
+      'id,name,company,customer_number,whatsapp,no_contact,stage_paused',
     ).eq('id', b.customerId).maybeSingle()
     if (error) throw error
     if (!c) return reply({ error: 'Customer unavailable.' }, 404)
     if (c.no_contact) return reply({ error: 'This customer has declined contact.' }, 403)
     if (!c.whatsapp) return reply({ error: 'Add a WhatsApp number to this customer first.' }, 409)
+    const actor = identity.data.user.id
+    async function once(key: string, send: () => Promise<void>) {
+      if (!uuid.test(b.requestId)) return reply({ error: 'Reopen the chooser and try again.' }, 400)
+      const claim = await db.from('wa_customer_document_requests').insert({
+        id: b.requestId,
+        actor_id: actor,
+        customer_id: b.customerId,
+        document_key: key,
+      })
+      if (claim.error?.code === '23505') {
+        const { data: prior } = await db.from('wa_customer_document_requests').select('accepted').eq(
+          'id',
+          b.requestId,
+        ).eq('actor_id', actor).eq('customer_id', b.customerId).eq('document_key', key).maybeSingle()
+          .throwOnError()
+        return prior?.accepted ? reply({ accepted: true }) : reply(
+          { error: 'This send was already attempted. Check the WhatsApp Inbox before sending again.' },
+          409,
+        )
+      }
+      if (claim.error) throw claim.error
+      await send()
+      await db.from('wa_customer_document_requests').update({ accepted: true }).eq('id', b.requestId)
+        .throwOnError()
+      return reply({ accepted: true })
+    }
+    if (b.action === 'message-options' || b.action === 'send-message') {
+      return await contactMessage(db, c, b, file, reply, once, sendVia)
+    }
     const accounting = await caller.rpc('circle_staff_can', { p_perm: 'accounting.view' })
     if (accounting.error) throw accounting.error
     if (b.action === 'send' && b.documentId === 'statement' && !accounting.data) {
@@ -184,67 +217,51 @@ Deno.serve(async (req) => {
     if (!tpl || tpl.name !== b.expectedTemplate || (!v && date !== b.expectedDate)) {
       return reply({ error: 'Document or template details changed. Reopen the chooser.' }, 409)
     }
-    const actor = identity.data.user.id
-    const claim = await db.from('wa_customer_document_requests').insert({
-      id: b.requestId,
-      actor_id: actor,
-      customer_id: c.id,
-      document_key: b.documentId,
-    })
-    if (claim.error?.code === '23505') {
-      const { data: prior } = await db.from('wa_customer_document_requests').select('accepted').eq(
-        'id',
-        b.requestId,
-      ).eq('actor_id', actor).eq('customer_id', c.id).eq('document_key', b.documentId).maybeSingle()
-        .throwOnError()
-      return prior?.accepted ? reply({ accepted: true }) : reply(
-        { error: 'This send was already attempted. Check the WhatsApp Inbox before sending again.' },
-        409,
-      )
-    }
-    if (claim.error) throw claim.error
-    if (v?.type === 'sales_invoice' || v?.type === 'cash_sale') {
-      await sendVia(v.type === 'sales_invoice' ? 'wa-invoice' : 'wa-risiti', { ref: v.ref })
-    } else {
-      const lines = v ? [] : await allRows<LedgerLine>((a, z) =>
-        caller.from('customer_ledger_entries')
-          .select('posting_date,document_ref,document_type,amount').eq('customer_id', c.id).lte(
-            'posting_date',
-            date,
-          )
-          .order('posting_date').order('amount', { ascending: false }).order('id').range(a, z)
-      )
-      const bytes = await accountPdf(
-        { name: c.company || c.name, customer_number: c.customer_number },
-        v?.posting_date || date,
-        v,
-        lines,
-      )
-      const path = 'customer-documents/' + c.id + '/' + b.requestId + '/' + (v ? 'Receipt' : 'Statement') +
-        '.pdf'
-      const bucket = db.storage.from('receipts')
-      const uploaded = await bucket.upload(path, bytes, { contentType: 'application/pdf' })
-      if (uploaded.error) throw uploaded.error
-      const signed = await bucket.createSignedUrl(path, 7 * 86400)
-      if (signed.error || !signed.data?.signedUrl) throw Error('Could not prepare the PDF link.')
-      const vars = v ? { '1': v.ref, '2': money(v.total_amount), '3': signed.data.signedUrl } : {
-        '1': date,
-        '2': money(lines.reduce((total, l) => total + Number(l.amount), 0)),
-        '3': signed.data.signedUrl,
+    return await once(b.documentId, async () => {
+      if (v?.type === 'sales_invoice' || v?.type === 'cash_sale') {
+        await sendVia(v.type === 'sales_invoice' ? 'wa-invoice' : 'wa-risiti', {
+          ref: v.ref,
+          expected_phone: c.whatsapp,
+          ...(b.requireTemplate === true ? { required_template_sid: tpl.sid } : {}),
+        })
+      } else {
+        const lines = v ? [] : await allRows<LedgerLine>((a, z) =>
+          caller.from('customer_ledger_entries')
+            .select('posting_date,document_ref,document_type,amount').eq('customer_id', c.id).lte(
+              'posting_date',
+              date,
+            )
+            .order('posting_date').order('amount', { ascending: false }).order('id').range(a, z)
+        )
+        const bytes = await accountPdf(
+          { name: c.company || c.name, customer_number: c.customer_number },
+          v?.posting_date || date,
+          v,
+          lines,
+        )
+        const path = 'customer-documents/' + c.id + '/' + b.requestId + '/' + (v ? 'Receipt' : 'Statement') +
+          '.pdf'
+        const bucket = db.storage.from('receipts')
+        const uploaded = await bucket.upload(path, bytes, { contentType: 'application/pdf' })
+        if (uploaded.error) throw uploaded.error
+        const signed = await bucket.createSignedUrl(path, 7 * 86400)
+        if (signed.error || !signed.data?.signedUrl) throw Error('Could not prepare the PDF link.')
+        const vars = v ? { '1': v.ref, '2': money(v.total_amount), '3': signed.data.signedUrl } : {
+          '1': date,
+          '2': money(lines.reduce((total, l) => total + Number(l.amount), 0)),
+          '3': signed.data.signedUrl,
+        }
+        await sendVia('wa-send', {
+          phone: c.whatsapp,
+          name: c.company || c.name,
+          purpose: v ? 'receipt' : 'support',
+          source: 'malkiaos',
+          body: renderedBody(tpl.body, vars),
+          content_sid: tpl.sid,
+          variables: vars,
+        })
       }
-      await sendVia('wa-send', {
-        phone: c.whatsapp,
-        name: c.company || c.name,
-        purpose: v ? 'receipt' : 'support',
-        source: 'malkiaos',
-        body: renderedBody(tpl.body, vars),
-        content_sid: tpl.sid,
-        variables: vars,
-      })
-    }
-    await db.from('wa_customer_document_requests').update({ accepted: true }).eq('id', b.requestId)
-      .throwOnError()
-    return reply({ accepted: true })
+    })
   } catch (err) {
     console.error(
       'Customer document request failed:',

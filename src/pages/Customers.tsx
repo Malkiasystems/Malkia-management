@@ -11,7 +11,7 @@ import { LIFE_STAGE_LABELS } from '../lib/types'
 import { useTableSort } from '../lib/useTableSort'
 import { useAuth } from '../lib/useAuth'
 import { waNumber, buildReminderMessage } from '../lib/reminderTemplates'
-import CustomerDocumentDialog from './customers/CustomerDocumentDialog'
+import ContactWhatsAppDialog from './customers/ContactWhatsAppDialog'
 import CashCustomerDetail from './customers/CashCustomerDetail'  // cash-customer profile: purchase history, top products, stage migration, notes
 
 interface Customer {
@@ -255,7 +255,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
     openLedgerId ? 'restoring' : 'list'
   )
   const [selected, setSelected] = useState<Customer | null>(null)
-  const [waDocumentCustomer, setWaDocumentCustomer] = useState<string | null>(null)
+  const [waCustomer, setWaCustomer] = useState<Customer | null>(null)
   const [ledger, setLedger] = useState<LedgerEntry[]>([])
   // Invoice drill-down: click an invoice row in the ledger to view the document.
   const invoicePreview = useInvoicePreview()
@@ -315,9 +315,6 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
     })
   }
 
-  // Single-row WhatsApp button — opens the templates page with this
-  // customer pre-loaded via the sessionStorage shuttle (same pattern as
-  // the "Send template" button on the customer detail page).
   // Remind shortcut (Joe, 27 Sep): same template, same phone rules, same
   // ar_reminders log as the Payment Reminders workqueue — via the shared
   // lib, so the two can never drift. Targets the most overdue open
@@ -353,26 +350,6 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
     })
     if (error) { setToast(`Opened WhatsApp but the log failed: ${error.message}`); setToastType('error') }
     else { setToast(`Reminder for ${target.document_ref} opened in WhatsApp and logged.`); setToastType('success') }
-  }
-
-  const openWhatsAppForCustomer = (c: Customer) => {
-    if (!onNav) return
-    if (c.customer_type !== 'cash') {
-      setToast('WhatsApp templates are for cash customers only'); setToastType('error'); return
-    }
-    sessionStorage.setItem('wa_template_target_customer', JSON.stringify({
-      id:               c.id,
-      name:             c.name,
-      whatsapp:         c.whatsapp,
-      phone:            c.whatsapp,
-      ambassador_code:  (c as any).ambassador_code ?? null,
-      life_stage:       c.life_stage ?? null,
-      edd:              (c as any).edd ?? null,
-      delivery_date:    (c as any).delivery_date ?? null,
-      crown_points:     c.crown_points ?? 0,
-      stage_paused:     c.stage_paused ?? false,
-    }))
-    onNav('crm-whatsapp-templates')
   }
 
   const submitBulkLog = async () => {
@@ -889,6 +866,11 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   // Cash customers (B2C / moms) get the loyalty-and-marketing CRM view
   // (purchase history, top products, life-stage migration, notes).
   // Debtors (wholesale / resellers) keep the credit-focused ledger view below.
+  const waDialog = waCustomer && <ContactWhatsAppDialog key={waCustomer.id} customer={waCustomer}
+    onClose={() => setWaCustomer(null)}
+    onSent={() => { setWaCustomer(null); showToast('Message accepted. Track delivery in the WhatsApp Inbox.') }}
+    onTemplates={onNav ? () => { setWaCustomer(null); onNav('wa-templates') } : undefined} />
+
   if (view === 'restoring') {
     return (
       <div className="page" style={{ padding: '80px 0', textAlign: 'center', color: 'var(--text3)', fontSize: 13 }}>
@@ -983,7 +965,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
               </button>
             )}
             <button type="button" className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6,color:'#17884c' }}
-              onClick={() => setWaDocumentCustomer(selected.id)}>
+              onClick={() => setWaCustomer(selected)}>
               <Ic n="wa" s={13} /> WhatsApp
             </button>
             {selected.customer_type === 'wholesale' && (selected.balance || 0) > 0 && (
@@ -999,10 +981,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
           </div>
         </div>
 
-        {waDocumentCustomer === selected.id && <CustomerDocumentDialog key={selected.id} customer={selected}
-          onClose={() => setWaDocumentCustomer(null)}
-          onSent={() => { setWaDocumentCustomer(null); showToast('WhatsApp accepted the PDF. Track delivery in the WhatsApp Inbox.', 'success') }}
-          onTemplates={onNav ? () => { setWaDocumentCustomer(null); onNav('wa-templates') } : undefined} />}
+        {waDialog}
 
         {/* Credit hold banner (migration 056). Shows when a customer is held;
             a super admin releases it here, which is the only way to unblock
@@ -1608,10 +1587,10 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                       {tab==='cash' && <td className="td-right td-mono" style={{ fontSize:11,color:'var(--yellow)' }}>{(c.crown_points||0).toLocaleString()}</td>}
                       <td onClick={e => e.stopPropagation()}>
                         <div style={{ display: 'flex', gap: 6 }}>
-                          {tab === 'cash' && c.whatsapp && (
+                          {c.whatsapp && (
                             <button
-                              onClick={() => openWhatsAppForCustomer(c)}
-                              title="Send WhatsApp template"
+                              onClick={() => setWaCustomer(c)}
+                              title="Send via WhatsApp"
                               style={{
                                 background: '#25D36622', border: '1px solid #25D366',
                                 borderRadius: 6, padding: '4px 8px', cursor: 'pointer',
@@ -1747,6 +1726,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
         </div>
       )}
 
+      {waDialog}
       {toast && <Toast message={toast} type={toastType} onClose={() => setToast('')} />}
     </div>
   )

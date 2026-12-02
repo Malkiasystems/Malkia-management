@@ -17,13 +17,14 @@ import { supabase } from '../../lib/supabase'
 import { tzs } from '../../lib/utils'
 import Toast from '../../components/Toast'
 import type { Page } from '../../lib/types'
+import ContactWhatsAppDialog from './ContactWhatsAppDialog'
 import CustomerWhatsAppConversation from './CustomerWhatsAppConversation'
 
 interface Props {
   customerId: string
   onBack: () => void
   onViewStatement?: (id: string) => void
-  onNav?: (p: Page) => void  // for "Send template" jumping to crm-whatsapp-templates
+  onNav?: (p: Page) => void
 }
 
 interface Metrics {
@@ -159,21 +160,13 @@ const formatDate = (d: string | null | undefined) => {
   return new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
-const buildWhatsAppLink = (whatsapp: string | null, message: string) => {
-  if (!whatsapp) return null
-  // Normalize: drop leading 0, add 255 country code
-  let n = whatsapp.replace(/\D/g, '')
-  if (n.startsWith('0')) n = n.substring(1)
-  if (n.length === 9) n = '255' + n
-  return `https://wa.me/${n}?text=${encodeURIComponent(message)}`
-}
-
 export default function CashCustomerDetail({ customerId, onBack, onViewStatement, onNav }: Props) {
   const [metrics, setMetrics] = useState<Metrics | null>(null)
   const [autoTags, setAutoTags] = useState<string[]>([])
   const [customerRow, setCustomerRow] = useState<CustomerRow | null>(null)
   const [purchases, setPurchases] = useState<Purchase[]>([])
   const [topProducts, setTopProducts] = useState<TopProduct[]>([])
+  const [compose, setCompose] = useState<{reorderDraft?:string} | null>(null)
   const [waTemplate, setWaTemplate] = useState(
     'Habari {name} 🌸, salama? Ni muda wa kuongeza {product} tena. Naomba ujibu hapa.'
   )
@@ -481,11 +474,7 @@ export default function CashCustomerDetail({ customerId, onBack, onViewStatement
       .replace(/\{name\}/g, metrics.name)
       .replace(/\{product\}/g, productName)
       .replace(/\{stage\}/g, stageInfo.label)
-    const url = buildWhatsAppLink(metrics.whatsapp, msg)
-    if (!url) {
-      setToast('Customer has no WhatsApp number'); setToastType('error'); return
-    }
-    window.open(url, '_blank')
+    setCompose({reorderDraft:msg})
   }
 
   return (
@@ -501,35 +490,11 @@ export default function CashCustomerDetail({ customerId, onBack, onViewStatement
           }}
         >← Back</button>
 
-        {/* Send WhatsApp template — opens the templates page with this
-            customer pre-selected via the sessionStorage shuttle. Hidden
-            when onNav isn't available (defensive). */}
-        {onNav && (
-          <button
-            onClick={() => {
-              sessionStorage.setItem('wa_template_target_customer', JSON.stringify({
-                id:               metrics.customer_id,
-                name:             metrics.name,
-                whatsapp:         metrics.whatsapp,
-                phone:            metrics.whatsapp,  // metrics view only has whatsapp; fine
-                ambassador_code:  customerRow?.ambassador_code ?? null,
-                life_stage:       customerRow?.life_stage ?? null,
-                edd:              customerRow?.edd ?? null,
-                delivery_date:    customerRow?.delivery_date ?? null,
-                crown_points:     metrics.crown_points ?? 0,
-                stage_paused:     customerRow?.stage_paused ?? false,
-              }))
-              onNav('crm-whatsapp-templates')
-            }}
-            style={{
-              background: '#25d36620', border: '1px solid #25d366',
-              borderRadius: 8, padding: '8px 12px', cursor: 'pointer',
-              color: '#25d366', fontSize: 12, fontWeight: 700,
-            }}
-            title="Open WhatsApp templates with this customer pre-selected"
-          >📱 Send template</button>
-        )}
-
+        <button className="btn btn-ghost btn-sm" onClick={() => setCompose({})}>WhatsApp</button>
+        {compose && <ContactWhatsAppDialog customer={{id:customerId,name:metrics.name,whatsapp:metrics.whatsapp}}
+          reorderDraft={compose.reorderDraft} onClose={()=>setCompose(null)}
+          onSent={()=>{setCompose(null);setToast('Message accepted. Track delivery in the WhatsApp Inbox.');setToastType('success')}}
+          onTemplates={onNav ? ()=>{setCompose(null);onNav('wa-templates')} : undefined}/>}
         <div style={{ flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
             <h1 style={{ margin: 0, fontFamily: 'var(--display)', fontSize: 28 }}>{metrics.name}</h1>
