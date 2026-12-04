@@ -2,9 +2,16 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { contactMessage, readMessageInput } from './messages.ts'
 import { accountPdf } from './pdf.ts'
 import {
+  type StatementCompany,
+  type StatementCustomer,
+  type StatementLine,
+  type StatementLogo,
+  statementPdf,
+  type StatementVoucher,
+} from './statement.ts'
+import {
   currentTemplate,
   documentSlot,
-  type LedgerLine,
   money,
   renderedBody,
   slots,
@@ -80,6 +87,17 @@ async function sendVia(fn: string, body: Record<string, unknown>) {
   if (!res.ok || !result.ok) throw Error(result.error || 'WhatsApp could not confirm the send.')
 }
 
+async function statementLogo(logoUrl: string | null): Promise<StatementLogo | undefined> {
+  const bucket = db.storage.from('company-assets')
+  const base = bucket.getPublicUrl('').data.publicUrl
+  if (!logoUrl?.startsWith(base)) return
+  const path = logoUrl.slice(base.length).split('?')[0]
+  const kind = /\.png$/i.test(path) ? 'png' : /\.jpe?g$/i.test(path) ? 'jpg' : null
+  if (!kind) return
+  const { data } = await bucket.download(path)
+  if (data) return { bytes: new Uint8Array(await data.arrayBuffer()), kind }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers })
   if (req.method !== 'POST') return reply({ error: 'POST required.' }, 405)
@@ -106,7 +124,7 @@ Deno.serve(async (req) => {
       return reply({ error: 'Choose a customer.' }, 400)
     }
     const { data: c, error } = await caller.from('customers').select(
-      'id,name,company,customer_number,whatsapp,no_contact,stage_paused',
+      'id,name,company,customer_number,whatsapp,no_contact,stage_paused,contact_person,address,balance,credit_limit,payment_terms,credit_days',
     ).eq('id', b.customerId).maybeSingle()
     if (error) throw error
     if (!c) return reply({ error: 'Customer unavailable.' }, 404)
@@ -217,6 +235,29 @@ Deno.serve(async (req) => {
     if (!tpl || tpl.name !== b.expectedTemplate || (!v && date !== b.expectedDate)) {
       return reply({ error: 'Document or template details changed. Reopen the chooser.' }, 409)
     }
+    async function buildStatement(customer: StatementCustomer) {
+      const [lines, settings] = await Promise.all([
+        allRows<StatementLine>((a, z) =>
+          caller.from('customer_ledger_entries')
+            .select('posting_date,document_ref,document_type,amount,description,due_date,is_open,remaining_amount')
+            .eq('customer_id', b.customerId).lte('posting_date', date)
+            .order('posting_date').order('amount', { ascending: false }).order('id').range(a, z)
+        ),
+        // Company settings use server credentials after the accounting permission check.
+        db.from('company_settings').select(
+          'company_name,tagline,address,phone,email,website,tin,logo_url,logo_position,logo_height_px,bank_name,bank_account_number,bank_account_name,bank_branch,mpesa_till_number,mpesa_business_number,statement_footer_note',
+        ).eq('id', 'company').single().throwOnError(),
+      ])
+      const brand = settings.data as StatementCompany
+      const refs = [...new Set(lines.map((line: StatementLine) => line.document_ref).filter(Boolean))]
+      const metadata: StatementVoucher[] = []
+      for (let start = 0; start < refs.length; start += 75) {
+        const { data } = await caller.from('vouchers').select('ref,payment_method,notes')
+          .in('ref', refs.slice(start, start + 75)).throwOnError()
+        metadata.push(...(data || []))
+      }
+      return statementPdf(customer, brand, date, lines, metadata, await statementLogo(brand.logo_url))
+    }
     return await once(b.documentId, async () => {
       if (v?.type === 'sales_invoice' || v?.type === 'cash_sale') {
         await sendVia(v.type === 'sales_invoice' ? 'wa-invoice' : 'wa-risiti', {
@@ -225,30 +266,24 @@ Deno.serve(async (req) => {
           ...(b.requireTemplate === true ? { required_template_sid: tpl.sid } : {}),
         })
       } else {
-        const lines = v ? [] : await allRows<LedgerLine>((a, z) =>
-          caller.from('customer_ledger_entries')
-            .select('posting_date,document_ref,document_type,amount').eq('customer_id', c.id).lte(
-              'posting_date',
-              date,
-            )
-            .order('posting_date').order('amount', { ascending: false }).order('id').range(a, z)
-        )
-        const bytes = await accountPdf(
-          { name: c.company || c.name, customer_number: c.customer_number },
-          v?.posting_date || date,
-          v,
-          lines,
-        )
+        const document = v
+          ? {
+            bytes: await accountPdf(
+              { name: c.company || c.name, customer_number: c.customer_number }, v.posting_date, v, [],
+            ),
+            closingBalance: 0,
+          }
+          : await buildStatement(c)
         const path = 'customer-documents/' + c.id + '/' + b.requestId + '/' + (v ? 'Receipt' : 'Statement') +
           '.pdf'
         const bucket = db.storage.from('receipts')
-        const uploaded = await bucket.upload(path, bytes, { contentType: 'application/pdf' })
+        const uploaded = await bucket.upload(path, document.bytes, { contentType: 'application/pdf' })
         if (uploaded.error) throw uploaded.error
         const signed = await bucket.createSignedUrl(path, 7 * 86400)
         if (signed.error || !signed.data?.signedUrl) throw Error('Could not prepare the PDF link.')
         const vars = v ? { '1': v.ref, '2': money(v.total_amount), '3': signed.data.signedUrl } : {
           '1': date,
-          '2': money(lines.reduce((total, l) => total + Number(l.amount), 0)),
+          '2': money(document.closingBalance),
           '3': signed.data.signedUrl,
         }
         await sendVia('wa-send', {
