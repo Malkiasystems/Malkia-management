@@ -2,6 +2,8 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useAuth } from '../lib/useAuth'
 import { useSalespeople } from '../lib/useSalespeople'
 import { supabase } from '../lib/supabase'
+import { BrandsSalesFilter, useBrandsSalesFilter } from '../components/BrandsSalesFilter'
+import { scopeWholesaleSales } from '../lib/brandsSales'
 import ProductSearchSelect from '../components/ProductSearchSelect'
 import { useCategories } from '../lib/useCategories'
 import CategoryFilter, { makeCategoryPredicate } from '../components/CategoryFilter'
@@ -58,14 +60,16 @@ import type { Page } from '../lib/types'
 
 // ── Types ───────────────────────────────────────────────────
 interface VoucherLine {
+  product_id: string | null
   id: string; qty: number; unit_price: number; unit_cost: number; total: number
   products: { id: string; name: string; sku: string; category: string; units_per_carton?: number | null } | null
 }
 interface Sale {
+  created_at: string; posted_at: string | null
   id: string; ref: string; description: string; total_amount: number; subtotal: number
   payment_method: string; posting_date: string; status: string; type: string
   customer_id: string | null; posted_by: string | null; salesperson_id: string | null
-  customers: { id: string; name: string; whatsapp: string; segment: string; crown_points: number; code?: string | null } | null
+  customers: { customer_type?: string | null; id: string; name: string; whatsapp: string; segment: string; crown_points: number; code?: string | null } | null
   voucher_lines: VoucherLine[]
 }
 interface ProductRow {
@@ -189,6 +193,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
   // legacy 'cash'/'credit' identifiers so persisted UI state and the many
   // call-sites stay untouched — 'cash' now MEANS retail, 'credit' wholesale.
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
+  const brands = useBrandsSalesFilter(typeFilter === 'credit' && tab !== 'targets' && tab !== 'bundles')
   const regIsWholesale = (v: any) => v?.customers?.customer_type === 'wholesale'
 
   // Entity filters (product / customer / salesperson), applied client-side
@@ -243,13 +248,15 @@ export default function SalesRegister({ onEdit }: Props = {}) {
   // what it shows. Fetches its own window; the Load button's range does
   // not constrain it.
   const [monthlyMonths, setMonthlyMonths] = useState(3)
-  const [monthlySales, setMonthlySales] = useState<Sale[]>([])
+  const [rawMonthlySales, setMonthlySales] = useState<Sale[]>([])
+  const monthlySales = useMemo(() => scopeWholesaleSales(rawMonthlySales, brands.scope, brands.receipts), [rawMonthlySales, brands.scope, brands.receipts])
   const [monthlyLoading, setMonthlyLoading] = useState(false)
   const [monthlyError, setMonthlyError] = useState('')
   const [monthlyLoadedMonths, setMonthlyLoadedMonths] = useState(0)
 
   // Core sales data
-  const [sales, setSales] = useState<Sale[]>([])
+  const [rawSales, setSales] = useState<Sale[]>([])
+  const sales = useMemo(() => scopeWholesaleSales(rawSales, brands.scope, brands.receipts), [rawSales, brands.scope, brands.receipts])
   const [loading, setLoading] = useState(true)
   const [filterCat, setFilterCat] = useState('all')
   const { categories } = useCategories()
@@ -269,7 +276,8 @@ export default function SalesRegister({ onEdit }: Props = {}) {
   // Compare state
   const [compareFrom, setCompareFrom] = useState(daysAgo(60))
   const [compareTo, setCompareTo] = useState(daysAgo(31))
-  const [compareSales, setCompareSales] = useState<Sale[]>([])
+  const [rawCompareSales, setCompareSales] = useState<Sale[]>([])
+  const compareSales = useMemo(() => scopeWholesaleSales(rawCompareSales, brands.scope, brands.receipts), [rawCompareSales, brands.scope, brands.receipts])
   const [compareLoading, setCompareLoading] = useState(false)
 
   // Targets
@@ -328,9 +336,9 @@ export default function SalesRegister({ onEdit }: Props = {}) {
     for (let pageStart = 0; ; pageStart += PAGE) {
       const { data, error } = await supabase
         .from('vouchers')
-        .select(`id, ref, description, total_amount, subtotal, payment_method, posting_date, status, type, customer_id, posted_by, salesperson_id,
+        .select(`id, ref, created_at, posted_at, description, total_amount, subtotal, payment_method, posting_date, status, type, customer_id, posted_by, salesperson_id,
           customers(id, name, whatsapp, segment, crown_points, customer_type, code),
-          voucher_lines(id, qty, unit_price, unit_cost, total, products(id, name, sku, category, units_per_carton))`)
+          voucher_lines(id, product_id, qty, unit_price, unit_cost, total, products(id, name, sku, category, units_per_carton))`)
         .in('type', ['cash_sale', 'sales_invoice'])
         .eq('status', 'posted')
         .gte('posting_date', f).lte('posting_date', t)
@@ -460,8 +468,8 @@ export default function SalesRegister({ onEdit }: Props = {}) {
     for (let pageStart = 0; ; pageStart += PAGE) {
       const { data, error } = await supabase
       .from('vouchers')
-      .select(`id, ref, total_amount, posting_date, status, type,
-        voucher_lines(id, qty, unit_price, unit_cost, total, products(id, name, sku, category))`)
+      .select(`id, ref, created_at, posted_at, total_amount, posting_date, status, type, customer_id, posted_by, salesperson_id, customers(id, name, customer_type),
+        voucher_lines(id, product_id, qty, unit_price, unit_cost, total, products(id, name, sku, category))`)
       .in('type', ['cash_sale', 'sales_invoice'])
       .eq('status', 'posted')
       .gte('posting_date', compareFrom).lte('posting_date', compareTo)
@@ -633,18 +641,6 @@ export default function SalesRegister({ onEdit }: Props = {}) {
 
   // ── Derived Data ──────────────────────────────────────────
   const catPredicate = makeCategoryPredicate(filterCat, categories)
-  const typeFiltered = typeFilter === 'all' ? sales
-    : typeFilter === 'cash' ? sales.filter(s => !regIsWholesale(s))
-    : sales.filter(s => regIsWholesale(s))
-  const catFiltered = filterCat === 'all' ? typeFiltered : typeFiltered.filter(s =>
-    (s.voucher_lines || []).some(l => l.products && catPredicate(l.products.category))
-  )
-  const filtered = catFiltered.filter(s =>
-    (filterProduct === 'all' || (s.voucher_lines || []).some(l => l.products?.id === filterProduct)) &&
-    (filterCustomer === 'all' || (s.customer_id || `__walkin_${s.customers?.name || 'Unknown'}`) === filterCustomer) &&
-    (filterSalesperson === 'all' || spName(s) === filterSalesperson)
-  )
-
   // ── Line scoping ──────────────────────────────────────────
   // A product or category filter keeps every voucher CONTAINING a match
   // (correct for the transactions list), but the money on those vouchers
@@ -668,8 +664,16 @@ export default function SalesRegister({ onEdit }: Props = {}) {
   }
   const scopedAmount = (v: Sale): number => {
     if (!lineScoped) return v.total_amount || 0
-    return scopedLines(v).reduce((s, l) => s + (l.total || (l.qty * l.unit_price) || 0), 0)
+    return scopedLines(v).reduce((s, l) => s + (l.total ?? (l.qty * l.unit_price)), 0)
   }
+
+  const matchesRegister = (s: Sale) =>
+    (typeFilter === 'all' || (typeFilter === 'credit') === regIsWholesale(s)) &&
+    (!lineScoped || scopedLines(s).length > 0) &&
+    (filterCustomer === 'all' || (s.customer_id || `__walkin_${s.customers?.name || 'Unknown'}`) === filterCustomer) &&
+    (filterSalesperson === 'all' || spName(s) === filterSalesperson)
+  const filtered = sales.filter(matchesRegister)
+  const filteredCompare = tab === 'compare' ? compareSales.filter(matchesRegister) : []
 
   // Options for the entity filters, derived from the loaded window
   const productOptions = useMemo(() => {
@@ -724,7 +728,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
           }
         }
         map[key].unitsSold += l.qty
-        map[key].revenue += l.total || (l.qty * l.unit_price)
+        map[key].revenue += l.total ?? (l.qty * l.unit_price)
         map[key].cost += l.qty * (l.unit_cost || 0)
         map[key].txCount++
       })
@@ -848,18 +852,18 @@ export default function SalesRegister({ onEdit }: Props = {}) {
     const buildMap = (data: Sale[]) => {
       const map: Record<string, { name: string; sku: string; category: string; units: number; revenue: number }> = {}
       data.forEach(s => {
-        (s.voucher_lines || []).forEach(l => {
+        scopedLines(s).forEach(l => {
           if (!l.products) return
           const key = l.products.id
           if (!map[key]) map[key] = { name: l.products.name, sku: l.products.sku, category: l.products.category, units: 0, revenue: 0 }
           map[key].units += l.qty
-          map[key].revenue += l.total || (l.qty * l.unit_price)
+          map[key].revenue += l.total ?? (l.qty * l.unit_price)
         })
       })
       return map
     }
-    const current = buildMap(sales)
-    const previous = buildMap(compareSales)
+    const current = buildMap(filtered)
+    const previous = buildMap(filteredCompare)
     const allKeys = new Set([...Object.keys(current), ...Object.keys(previous)])
     return Array.from(allKeys).map(k => {
       const c = current[k] || { name: previous[k]?.name || '?', sku: previous[k]?.sku || '', category: previous[k]?.category || '', units: 0, revenue: 0 }
@@ -870,7 +874,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
       const unitPct = p.units > 0 ? Math.round((unitDelta / p.units) * 100) : c.units > 0 ? 100 : 0
       return { name: c.name, sku: c.sku, category: c.category, curUnits: c.units, curRevenue: c.revenue, prevUnits: p.units, prevRevenue: p.revenue, unitDelta, revDelta, revPct, unitPct }
     }).sort((a, b) => Math.abs(b.revDelta) - Math.abs(a.revDelta))
-  }, [sales, compareSales])
+  }, [filtered, filteredCompare])
 
   // ── Target Form Helpers ───────────────────────────────────
   const resetTargetForm = () => {
@@ -996,9 +1000,9 @@ export default function SalesRegister({ onEdit }: Props = {}) {
         for (let pageStart = 0; ; pageStart += PAGE) {
           const { data, error } = await supabase
             .from('vouchers')
-            .select(`id, ref, description, total_amount, subtotal, payment_method, posting_date, status, type, customer_id, posted_by, salesperson_id,
+            .select(`id, ref, created_at, posted_at, description, total_amount, subtotal, payment_method, posting_date, status, type, customer_id, posted_by, salesperson_id,
               customers(id, name, whatsapp, segment, crown_points, customer_type, code),
-              voucher_lines(id, qty, unit_price, unit_cost, total, products(id, name, sku, category, units_per_carton))`)
+              voucher_lines(id, product_id, qty, unit_price, unit_cost, total, products(id, name, sku, category, units_per_carton))`)
             .in('type', ['cash_sale', 'sales_invoice'])
             .eq('status', 'posted')
             .gte('posting_date', startIso)
@@ -1018,8 +1022,6 @@ export default function SalesRegister({ onEdit }: Props = {}) {
   const monthlyRows = useMemo(() => {
     if (tab !== 'monthly') return []
     // Same channel + line scoping as the cards above.
-    const chanOk = (s: Sale) =>
-      typeFilter === 'all' ? true : typeFilter === 'cash' ? !regIsWholesale(s) : regIsWholesale(s)
     const byMonth = new Map<string, { txns: number; revenue: number; retail: number; wholesale: number }>()
     // Seed every month in the window so quiet months show as zero rather
     // than vanishing.
@@ -1029,12 +1031,11 @@ export default function SalesRegister({ onEdit }: Props = {}) {
       byMonth.set(d.toISOString().slice(0, 7), { txns: 0, revenue: 0, retail: 0, wholesale: 0 })
     }
     for (const s of monthlySales) {
-      if (!chanOk(s)) continue
+      if (!matchesRegister(s)) continue
       const key = (s.posting_date || '').slice(0, 7)
       const m = byMonth.get(key)
       if (!m) continue
       const amt = scopedAmount(s)
-      if (lineScoped && amt === 0) continue   // basket without a matching line
       m.txns++; m.revenue += amt
       if (regIsWholesale(s)) m.wholesale += amt; else m.retail += amt
     }
@@ -1046,7 +1047,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
         ...v,
         avg: v.txns > 0 ? v.revenue / v.txns : 0,
       }))
-  }, [tab, monthlySales, monthlyMonths, typeFilter, filterProduct, filterCat])
+  }, [tab, monthlySales, monthlyMonths, typeFilter, filterProduct, filterCat, categories, filterCustomer, filterSalesperson, spName])
 
   const TABS: { key: Tab; label: string; icon: string }[] = [
     { key: 'transactions', label: 'Transactions', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2' },
@@ -1090,8 +1091,9 @@ export default function SalesRegister({ onEdit }: Props = {}) {
             <div style={{ display: 'flex', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--r)', overflow: 'hidden' }}>
               <button onClick={() => setTypeFilter('all')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: typeFilter === 'all' ? 'var(--accent)' : 'transparent', color: typeFilter === 'all' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer' }}>All</button>
               <button title="Retail — walk-ins and cash-type customers" onClick={() => setTypeFilter('cash')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: typeFilter === 'cash' ? 'var(--green)' : 'transparent', color: typeFilter === 'cash' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer', borderLeft: '1px solid var(--border)' }}>Retail</button>
-              <button title="Credit sales (invoices)" onClick={() => setTypeFilter('credit')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: typeFilter === 'credit' ? 'var(--blue)' : 'transparent', color: typeFilter === 'credit' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer', borderLeft: '1px solid var(--border)' }}>Wholesale</button>
+              <button title="Sales to wholesale customers" onClick={() => setTypeFilter('credit')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: typeFilter === 'credit' ? 'var(--blue)' : 'transparent', color: typeFilter === 'credit' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer', borderLeft: '1px solid var(--border)' }}>Wholesale</button>
             </div>
+            {typeFilter === 'credit' && tab !== 'bundles' && <BrandsSalesFilter filter={brands} />}
             {/* Type-to-search (Joe, 1 Oct): with a growing catalogue the
                 dropdown was scrolling homework. Shared component with the
                 Purchase voucher's line picker. */}
@@ -1111,7 +1113,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
               <option value="all">All Salespeople</option>
               {salespersonOptions.map(n => <option key={n} value={n}>{n}</option>)}
             </select>
-            <button className="btn btn-primary btn-sm" onClick={() => { loadSales(); refreshBundles() }}>Load</button>
+            <button className="btn btn-primary btn-sm" onClick={() => { loadSales(); refreshBundles(); brands.reload() }}>Load</button>
           </div>
         )}
         {dateError && (
@@ -1728,13 +1730,13 @@ export default function SalesRegister({ onEdit }: Props = {}) {
           {/* Summary cards */}
           <div className="grid g3" style={{ marginBottom: 20 }}>
             {(() => {
-              const curRev = sales.reduce((s, v) => s + (v.total_amount || 0), 0)
-              const prevRev = compareSales.reduce((s, v) => s + (v.total_amount || 0), 0)
+              const curRev = totalRevenue
+              const prevRev = filteredCompare.reduce((sum, v) => sum + scopedAmount(v), 0)
               const revDelta = curRev - prevRev
               const revPct = prevRev > 0 ? Math.round((revDelta / prevRev) * 100) : 0
-              const curTx = sales.length, prevTx = compareSales.length, txDelta = curTx - prevTx
-              const curUnits = sales.reduce((s, v) => s + (v.voucher_lines || []).reduce((a, l) => a + l.qty, 0), 0)
-              const prevUnits = compareSales.reduce((s, v) => s + (v.voucher_lines || []).reduce((a: number, l: any) => a + l.qty, 0), 0)
+              const curTx = filtered.length, prevTx = filteredCompare.length, txDelta = curTx - prevTx
+              const units = (rows: Sale[]) => rows.reduce((sum, v) => sum + scopedLines(v).reduce((a, l) => a + l.qty, 0), 0)
+              const curUnits = units(filtered), prevUnits = units(filteredCompare)
               const unitDelta = curUnits - prevUnits
               return (<>
                 <div className={`stat-card ${revDelta >= 0 ? 'green' : 'red'}`}>

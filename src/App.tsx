@@ -642,7 +642,7 @@ function AppContent() {
       case 'stock-valuation':   return <StockValuationReport />
       case 'purchase-register': return <PurchaseRegister />
       case 'payment-register':  return <PaymentRegister onEdit={navigateToEdit} />
-      case 'expense-register':  return <PaymentRegister onEdit={navigateToEdit} mode="expense" onNav={navigate} />
+      case 'expense-register':  return <PaymentRegister key="expense-register" onEdit={navigateToEdit} mode="expense" onNav={navigate} />
       case 'import-register':   return <ImportRegister onNav={navigate} />
       case 'receipt-template':  return <ReceiptTemplatePage />
       case 'invoice-template':  return <InvoiceTemplatePage />

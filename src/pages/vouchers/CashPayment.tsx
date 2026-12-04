@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../../lib/supabase'
+import { BRANDS_RECHARGE_TAG } from '../../lib/brandsExpense'
 import VoucherPage from '../../components/VoucherPage'
 import { FG } from '../../components/FormHelpers'
 import Toast from '../../components/Toast'
@@ -226,6 +227,7 @@ export default function CashPayment({ onNav }: Props) {
         ref: draftRef, type: 'cash_payment', posting_date: form.date,
         description: `Cash Payment — ${form.payTo}`, total_amount: amount,
         status: 'pending_approval', posted_by: user.full_name, notes: form.narration,
+        ...(brandsRecharge ? { tags: [BRANDS_RECHARGE_TAG] } : {}),
         branch: form.branch, supplier_id: form.supplierId || null, payment_method: payMethod, payment_ref: form.chequeNo.trim() || null,
       }).select('id').single()
       if (vErr || !voucher) throw new Error('Pending voucher: ' + (vErr?.message || 'unknown'))

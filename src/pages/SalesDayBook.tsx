@@ -1,5 +1,8 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
+import { BrandsSalesFilter, useBrandsSalesFilter } from '../components/BrandsSalesFilter'
+import { scopeWholesaleSales, brandsScopeLabels } from '../lib/brandsSales'
+import { MATERNITY_VOUCHER_FILTER } from '../lib/brandsExpense'
 import { useCostVisibility, HIDDEN } from '../lib/costVisibility'
 import { tzs, localIso } from '../lib/utils'
 import { useCategories } from '../lib/useCategories'
@@ -27,6 +30,7 @@ export default function SalesDayBook({ onEdit }: Props) {
       .then(({ data }) => { if (data) setDayClosed({ closed_by: data.closed_by, cash_variance: Number(data.cash_variance) }) }, () => {})
   }, [])
   const [loading, setLoading] = useState(true)
+  const [salesError, setSalesError] = useState('')
   const [view, setView] = useState<'detail' | 'summary'>('summary')
   const [waConfirm, setWaConfirm] = useState<any>(null)
   const [waSending, setWaSending] = useState(false)
@@ -59,6 +63,8 @@ export default function SalesDayBook({ onEdit }: Props) {
   const [fromDate, setFromDate] = useState(today)
   const [toDate, setToDate] = useState(today)
   const [voucherType, setVoucherType] = useState('all')
+  const brands = useBrandsSalesFilter(voucherType === 'wholesale')
+  const supplierScoped = brands.scope !== 'all'
   const [statusFilter, setStatusFilter] = useState('all')
   const [searchRef, setSearchRef] = useState('')
   const [searchCustomer, setSearchCustomer] = useState('')
@@ -98,14 +104,15 @@ export default function SalesDayBook({ onEdit }: Props) {
     setLoading(true)
     const f = from || fromDate
     const t = to || toDate
+    setSalesError('')
     let query = supabase
       .from('vouchers')
       .select(`
-        id, ref, type, posting_date, description, total_amount, subtotal,
+        id, ref, created_at, posted_at, type, posting_date, description, total_amount, subtotal,
         payment_method, payment_split, status, notes, posted_by,
         customers (name, whatsapp, pregnancy_stage, crown_points, customer_type, code),
         voucher_lines (
-          id, qty, unit_price, unit_cost, total,
+          id, product_id, qty, unit_price, unit_cost, subtotal, total,
           products (name, sku, category)
         )
       `)
@@ -114,17 +121,30 @@ export default function SalesDayBook({ onEdit }: Props) {
       .lte('posting_date', t)
       .order('posting_date', { ascending: false })
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
 
     // Channel (retail/wholesale) is a property of the JOINED customer, not
     // of the voucher row, so it cannot be a query filter — applied
     // client-side in `filtered` instead.
     if (statusFilter !== 'all') query = query.eq('status', statusFilter)
 
-    const { data, error } = await query
-    if (!error && data) setSales(data as any)
+    const data: SDBSale[] = []
+    const pageSize = 500
+    for (let start = 0; ; start += pageSize) {
+      const page = await query.range(start, start + pageSize - 1)
+      if (page.error) {
+        setSales([])
+        setSalesError('Could not load sales for this period. Refresh to retry.')
+        setLoading(false)
+        return
+      }
+      data.push(...page.data as unknown as SDBSale[])
+      if (page.data.length < pageSize) break
+    }
+    setSales(data)
     // Mirror pipeline truth: map each ref to its latest receipt status so
     // auto-sends show in the register, not only this session's resends.
-    if (!error && data?.length) {
+    if (data.length) {
       const refs = new Set((data as any[]).map(s => s.ref))
       const { data: msgs } = await supabase.from('wa_messages')
         .select('body, status, created_at')
@@ -177,6 +197,7 @@ export default function SalesDayBook({ onEdit }: Props) {
     const { data } = await supabase.from('vouchers')
       .select('ref, description, total_amount, payment_method, notes')
       .or('type.eq.petty_cash,and(type.eq.cash_payment,payment_method.eq.cash)')
+      .or(MATERNITY_VOUCHER_FILTER)
       .gte('posting_date', from).lte('posting_date', to)
       .eq('status', 'posted')
       .order('created_at', { ascending: false })
@@ -201,7 +222,7 @@ export default function SalesDayBook({ onEdit }: Props) {
   const isWholesale = (v: any) => (v.customers as any)?.customer_type === 'wholesale'
 
   // Client-side filtering
-  const filtered = sales.filter(s => {
+  const filtered = scopeWholesaleSales(sales, brands.scope, brands.receipts).filter(s => {
     if (voucherType === 'retail' && isWholesale(s)) return false
     if (voucherType === 'wholesale' && !isWholesale(s)) return false
     const custName = (s.customers as any)?.name?.toLowerCase() || ''
@@ -302,7 +323,7 @@ export default function SalesDayBook({ onEdit }: Props) {
   const clearFilters = () => {
     setSearchRef(''); setSearchCustomer(''); setSearchProduct('')
     setFilterCat('all'); setSearchPayment(''); setSearchSalesperson('')
-    setVoucherType('all'); setStatusFilter('all')
+    setVoucherType('all'); setStatusFilter('all'); brands.setSelection('all')
   }
 
   const activeFilters = [searchRef, searchCustomer, searchProduct, searchPayment, searchSalesperson].filter(Boolean).length +
@@ -310,12 +331,13 @@ export default function SalesDayBook({ onEdit }: Props) {
     (voucherType !== 'all' ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0)
 
   // ── EXPORT: CSV ──────────────────────────────────────────────────────
-  const exportCSV = () => doExportCSV({ filtered, expenses, creditNotes, paymentSplit, expenseSplit, totalRevenue, totalExpenses, totalCreditNotes, netSales, totalCost, totalMargin, marginPct, cashTotal, creditTotal, cashCount: cashSales.length, creditCount: creditSales.length, cashPct, creditPct, fromDate, toDate, tplSettings, dayClosed })
+  const scopeLabel = supplierScoped ? brandsScopeLabels[brands.scope] : undefined
+  const exportCSV = () => doExportCSV({ scopeLabel, filtered, expenses, creditNotes, paymentSplit, expenseSplit, totalRevenue, totalExpenses, totalCreditNotes, netSales, totalCost, totalMargin, marginPct, cashTotal, creditTotal, cashCount: cashSales.length, creditCount: creditSales.length, cashPct, creditPct, fromDate, toDate, tplSettings, dayClosed })
 
   // ── EXPORT: PDF (Print) ──────────────────────────────────────────────
   // View-aware: Summary view → summary PDF; Detail view → per-voucher detail PDF.
   const exportPDF = () => {
-    const payload = { filtered, expenses, creditNotes, paymentSplit, expenseSplit, totalRevenue, totalExpenses, totalCreditNotes, netSales, totalCost, totalMargin, marginPct, cashTotal, creditTotal, cashCount: cashSales.length, creditCount: creditSales.length, cashPct, creditPct, fromDate, toDate, tplSettings }
+    const payload = { scopeLabel, filtered, expenses, creditNotes, paymentSplit, expenseSplit, totalRevenue, totalExpenses, totalCreditNotes, netSales, totalCost, totalMargin, marginPct, cashTotal, creditTotal, cashCount: cashSales.length, creditCount: creditSales.length, cashPct, creditPct, fromDate, toDate, tplSettings }
     if (view === 'detail') doExportDetailPDF(payload)
     else doExportPDF(payload)
   }
@@ -339,12 +361,13 @@ export default function SalesDayBook({ onEdit }: Props) {
           </div>
         </div>
         <div className="page-actions">
-          <button className="btn btn-ghost btn-sm" onClick={() => loadSales()} style={{ display:"flex",alignItems:"center",gap:6  }}><svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Refresh</button>
-          <button className="btn btn-ghost btn-sm" onClick={exportPDF} style={{ display:"flex",alignItems:"center",gap:6  }}><svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> {view === 'detail' ? 'Print / Detail PDF' : 'Print / PDF'}</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => { loadSales(); brands.reload() }} style={{ display:"flex",alignItems:"center",gap:6  }}><svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Refresh</button>
+          <button disabled={supplierScoped && !brands.receipts} className="btn btn-ghost btn-sm" onClick={exportPDF} style={{ display:"flex",alignItems:"center",gap:6  }}><svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> {view === 'detail' ? 'Print / Detail PDF' : 'Print / PDF'}</button>
           <button className="btn btn-ghost btn-sm" onClick={exportCSV} style={{ display:"flex",alignItems:"center",gap:6  }}><svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="8 17 12 21 16 17"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.88 18.09A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.09"/></svg> Export CSV</button>
         </div>
       </div>
 
+      {salesError && <p role="alert">{salesError}</p>}
       {/* DATE + VIEW CONTROLS */}
       <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: '6px 12px' }}>
@@ -352,7 +375,7 @@ export default function SalesDayBook({ onEdit }: Props) {
           <input type="date" className="form-input" style={{ width: 140, padding: '4px 8px', fontSize: 12, border: 'none', background: 'transparent' }} value={fromDate} onChange={e => setFromDate(e.target.value)} />
           <span style={{ fontSize: 12, color: 'var(--text3)' }}>To</span>
           <input type="date" className="form-input" style={{ width: 140, padding: '4px 8px', fontSize: 12, border: 'none', background: 'transparent' }} value={toDate} onChange={e => setToDate(e.target.value)} />
-          <button className="btn btn-primary btn-sm" onClick={() => loadSales()}>Load</button>
+          <button className="btn btn-primary btn-sm" onClick={() => { loadSales(); brands.reload() }}>Load</button>
         </div>
 
         {/* Quick date presets */}
@@ -364,13 +387,14 @@ export default function SalesDayBook({ onEdit }: Props) {
           <button key={p.label} className="btn btn-ghost btn-sm" onClick={() => { setFromDate(p.from); setToDate(p.to); loadSales(p.from, p.to) }}>{p.label}</button>
         ))}
 
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {/* Retail/Wholesale quick toggle */}
           <div style={{ display: 'flex', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--r)', overflow: 'hidden' }}>
             <button onClick={() => setVoucherType('all')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: voucherType === 'all' ? 'var(--accent)' : 'transparent', color: voucherType === 'all' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer' }}>All</button>
             <button onClick={() => setVoucherType('retail')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: voucherType === 'retail' ? 'var(--green)' : 'transparent', color: voucherType === 'retail' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer', borderLeft: '1px solid var(--border)' }}>Retail</button>
             <button onClick={() => setVoucherType('wholesale')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: voucherType === 'wholesale' ? 'var(--blue)' : 'transparent', color: voucherType === 'wholesale' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer', borderLeft: '1px solid var(--border)' }}>Wholesale</button>
           </div>
+          {voucherType === 'wholesale' && <BrandsSalesFilter filter={brands} />}
           <button onClick={() => setShowFilters(!showFilters)} className="btn btn-ghost btn-sm" style={{ position: 'relative' }}>
             Filters
             {activeFilters > 0 && <span style={{ position: 'absolute', top: -4, right: -4, width: 16, height: 16, background: 'var(--accent)', borderRadius: '50%', fontSize: 9, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>{activeFilters}</span>}
@@ -435,7 +459,7 @@ export default function SalesDayBook({ onEdit }: Props) {
       )}
 
       {/* 30-DAY SALES TREND SPARKLINE */}
-      {trend30.length > 0 && (() => {
+      {!supplierScoped && trend30.length > 0 && (() => {
         const maxVal = Math.max(...trend30.map(d => d.total), 1)
         const avg = trend30.reduce((s, d) => s + d.total, 0) / trend30.length
         const last7 = trend30.slice(-7).reduce((s, d) => s + d.total, 0)
@@ -485,7 +509,7 @@ export default function SalesDayBook({ onEdit }: Props) {
       {/* RIDER SETTLEMENT — who carries deliveries today, what to pay
           them (fees) and what to collect back (open PODs). Forward-only:
           sales from before 28 Sep carry no rider data. */}
-      {riderRows.length > 0 && (
+      {!supplierScoped && riderRows.length > 0 && (
         <div className="card card-sm" style={{ marginBottom: 20 }}>
           <div className="card-title" style={{ marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 17.5h-4l-3-9h3l4 6h3.5"/><path d="M12 8.5h3l1.5 3"/></svg>
@@ -537,7 +561,7 @@ export default function SalesDayBook({ onEdit }: Props) {
 
       {/* PAYMENT SPLIT (Retail + Wholesale) + STATUS */}
       <div className="grid g2" style={{ marginBottom: 20 }}>
-        <div className="card card-sm">
+        {!supplierScoped && <div className="card card-sm">
           <div className="card-title" style={{ marginBottom: 12 }}>Payment Split</div>
 
           {/* Retail (cash sales) */}
@@ -587,7 +611,7 @@ export default function SalesDayBook({ onEdit }: Props) {
               )
             })}
           </div>
-        </div>
+        </div>}
         <div className="card card-sm">
           <div className="card-title" style={{ marginBottom: 12 }}>Voucher Status</div>
           <div style={{ display: 'flex', gap: 14, marginBottom: 14 }}>
@@ -663,15 +687,15 @@ export default function SalesDayBook({ onEdit }: Props) {
                             (waSentRefs.has(s.ref) || ['delivered','read','sent','queued','accepted'].includes(waStatus[s.ref] || '')) ? (
                               <span
                                 title={waStatus[s.ref] === 'read' ? 'Risiti imesomwa' : waStatus[s.ref] === 'delivered' ? 'Risiti imefika' : 'Risiti imetumwa'}
-                                onClick={() => { setWaErr(null); setWaConfirm(s) }}
+                                onClick={() => { setWaErr(null); setWaConfirm(sales.find(original => original.id === s.id) || s) }}
                                 style={{ color: waStatus[s.ref] === 'read' ? '#0a84ff' : '#25D366', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
                                 {['delivered','read'].includes(waStatus[s.ref] || '') ? '✓✓' : '✓'}
                               </span>
                             ) : waStatus[s.ref] === 'failed' ? (
-                              <button title="Imeshindikana — jaribu tena" onClick={() => { setWaErr(null); setWaConfirm(s) }}
+                              <button title="Imeshindikana — jaribu tena" onClick={() => { setWaErr(null); setWaConfirm(sales.find(original => original.id === s.id) || s) }}
                                 style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: '#ef4444', fontSize: 12, fontWeight: 800 }}>!</button>
                             ) : (
-                              <button title="Tuma risiti WhatsApp" onClick={() => { setWaErr(null); setWaConfirm(s) }}
+                              <button title="Tuma risiti WhatsApp" onClick={() => { setWaErr(null); setWaConfirm(sales.find(original => original.id === s.id) || s) }}
                                 style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, lineHeight: 0 }}>
                                 <svg width="15" height="15" fill="none" stroke="#25D366" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
                               </button>
@@ -826,7 +850,7 @@ export default function SalesDayBook({ onEdit }: Props) {
                     <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: 12 }}>
                       <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', marginBottom: 8 }}>CRM & Loyalty</div>
                       <div style={{ fontSize: 13, color: 'var(--yellow)', fontFamily: 'var(--mono)', fontWeight: 700, marginBottom: 6 }}>
-                        +{Math.round((s.total_amount || 0) / 1000)} Crown pts earned
+                        {supplierScoped ? 'Customer loyalty' : `+${Math.round((s.total_amount || 0) / 1000)} Crown pts earned`}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--text3)' }}>Total pts: {((s.customers as any)?.crown_points || 0).toLocaleString()}</div>
                       <div style={{ fontSize: 11, color: 'var(--green)', marginTop: 4 }}>WhatsApp receipt {s.status === 'draft' ? 'pending' : 'sent'}</div>

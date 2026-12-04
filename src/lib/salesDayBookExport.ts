@@ -17,12 +17,13 @@ import { printHtmlDocument } from './printDocument'
 export const sdbIsWholesale = (s: any) => s?.customers?.customer_type === 'wholesale'
 
 export interface SDBSale {
+  created_at: string; posted_at: string | null
   id: string; ref: string; type?: string; posting_date: string; description: string
   total_amount: number; subtotal: number; payment_method: string
   payment_split?: Record<string, number> | null
   status: string; notes: string; posted_by: string
-  customers: { name: string; whatsapp: string; pregnancy_stage: string; crown_points: number } | null
-  voucher_lines: { id: string; qty: number; unit_price: number; unit_cost: number; total: number; products: { name: string; sku: string; category: string } | null }[]
+  customers: { customer_type?: string | null; name: string; whatsapp: string; pregnancy_stage: string; crown_points: number } | null
+  voucher_lines: { product_id: string | null; id: string; qty: number; unit_price: number; unit_cost: number; total: number; products: { name: string; sku: string; category: string } | null }[]
 }
 
 export interface SDBExpense {
@@ -43,6 +44,7 @@ export interface SDBTemplateSettings {
 export interface DayClosedInfo { closed_by: string | null; cash_variance: number }
 
 export interface ExportData {
+  scopeLabel?: string
   dayClosed?: DayClosedInfo | null
   filtered: SDBSale[]
   expenses: SDBExpense[]
@@ -146,6 +148,7 @@ export function exportCSV(data: ExportData) {
   rows.push(['TOTALS',`${filtered.length} txns`,'','','','','','',String(totalRevenue)])
   rows.push(['  Retail Sales',`${cashCount} txns`,`${cashPct}%`,'','','','','',String(cashTotal)])
   rows.push(['  Wholesale Sales',`${creditCount} txns`,`${creditPct}%`,'','','','','',String(creditTotal)])
+  if (data.scopeLabel) rows.push(['Wholesale', data.scopeLabel])
   const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n')
   const blob = new Blob([csv], { type: 'text/csv' })
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob)
@@ -278,6 +281,7 @@ export function exportPDF(data: ExportData) {
         </div>
         <div>
           <div class="doc-title">Sales Day Book</div>
+          ${data.scopeLabel ? `<div class="doc-meta">Wholesale · ${data.scopeLabel}</div>` : ''}
           <div class="doc-meta">Period: ${fromDate} to ${toDate}<br>Generated: ${now}<br>${filtered.length} transactions</div>
         </div>
       </div>
@@ -285,10 +289,10 @@ export function exportPDF(data: ExportData) {
       <div class="content">
       <div class="stats">
         <div class="stat"><div class="stat-label">Gross Sales</div><div class="stat-val green">TZS ${totalRevenue.toLocaleString()}</div></div>
-        <div class="stat"><div class="stat-label">Credit Notes</div><div class="stat-val" style="color:${totalCreditNotes > 0 ? '#c0392b' : '#999'}">${totalCreditNotes > 0 ? '(TZS ' + totalCreditNotes.toLocaleString() + ')' : 'None'}</div></div>
+        ${data.scopeLabel ? '' : `<div class="stat"><div class="stat-label">Credit Notes</div><div class="stat-val" style="color:${totalCreditNotes > 0 ? '#c0392b' : '#999'}">${totalCreditNotes > 0 ? '(TZS ' + totalCreditNotes.toLocaleString() + ')' : 'None'}</div></div>
         <div class="stat"><div class="stat-label">Net Sales</div><div class="stat-val green">TZS ${netSales.toLocaleString()}</div></div>
         <div class="stat"><div class="stat-label">Expenses</div><div class="stat-val red">${expensesHidden ? '<span style="color:#999;font-size:12px">Restricted</span>' : 'TZS ' + totalExpenses.toLocaleString()}</div></div>
-        ${expensesHidden ? '' : `<div class="stat" style="background:${(netSales - totalExpenses) >= 0 ? '#f0faf7' : '#fef2f2'};border-color:${(netSales - totalExpenses) >= 0 ? pc + '40' : '#fca5a540'}"><div class="stat-label">Net Position</div><div class="stat-val" style="color:${(netSales - totalExpenses) >= 0 ? '#1a7a4a' : '#c0392b'}">TZS ${(netSales - totalExpenses).toLocaleString()}</div></div>`}
+        ${expensesHidden ? '' : `<div class="stat" style="background:${(netSales - totalExpenses) >= 0 ? '#f0faf7' : '#fef2f2'};border-color:${(netSales - totalExpenses) >= 0 ? pc + '40' : '#fca5a540'}"><div class="stat-label">Net Position</div><div class="stat-val" style="color:${(netSales - totalExpenses) >= 0 ? '#1a7a4a' : '#c0392b'}">TZS ${(netSales - totalExpenses).toLocaleString()}</div></div>`}`}
       </div>
 
       <div class="section-title">Sales Composition</div>
@@ -323,7 +327,7 @@ export function exportPDF(data: ExportData) {
         ${productsSoldLine}
       </div>
 
-      <div class="split-grid">
+      ${data.scopeLabel ? '' : `<div class="split-grid">
         <div>
           <div class="section-title">Banking Summary</div>
           <table class="compact"><thead><tr><th>Method / Bank</th><th class="num">Received (TZS)</th><th class="num">Share</th></tr></thead>
@@ -347,6 +351,7 @@ export function exportPDF(data: ExportData) {
         </div>
       </div>
 
+      `}
       <div class="section-title">Transaction Detail</div>
       <table>
         <thead><tr><th>Date</th><th>Ref</th><th>Type</th><th>Customer</th><th>WhatsApp</th><th>Payment</th><th>Salesperson</th><th>Status</th><th class="num">Amount (TZS)</th></tr></thead>
@@ -355,11 +360,11 @@ export function exportPDF(data: ExportData) {
           <tr class="total-row"><td colspan="8">Sales Subtotal — ${filtered.length} transactions</td><td class="num">${totalRevenue.toLocaleString()}</td></tr>
           <tr style="background:#f0faf7;font-size:11px"><td colspan="8" style="padding-left:24px;color:#666"><span style="display:inline-block;width:8px;height:8px;background:#1a7a4a;border-radius:2px;margin-right:6px;vertical-align:middle"></span>Retail Sales (${cashCount} txns · ${cashPct}%)</td><td class="num" style="color:#1a7a4a;font-weight:700">${cashTotal.toLocaleString()}</td></tr>
           <tr style="background:#eff6ff;font-size:11px"><td colspan="8" style="padding-left:24px;color:#666"><span style="display:inline-block;width:8px;height:8px;background:#2563eb;border-radius:2px;margin-right:6px;vertical-align:middle"></span>Wholesale Sales (${creditCount} txns · ${creditPct}%)</td><td class="num" style="color:#2563eb;font-weight:700">${creditTotal.toLocaleString()}</td></tr>
-          ${creditNotes.length > 0 ? `
+          ${!data.scopeLabel && creditNotes.length > 0 ? `
             ${creditNotes.map(c => `<tr style="color:#c0392b"><td>${c.posting_date}</td><td class="ref" style="color:#c0392b">${c.ref}</td><td colspan="6">${c.description || 'Credit Note'}</td><td class="num">(${(c.total_amount || 0).toLocaleString()})</td></tr>`).join('')}
             <tr style="background:#fef2f2;font-weight:700"><td colspan="8">Total Credit Notes</td><td class="num" style="color:#c0392b">(${totalCreditNotes.toLocaleString()})</td></tr>
           ` : ''}
-          <tr style="background:#e6f9f0;font-weight:800"><td colspan="8" style="padding:12px 10px;font-size:13px">NET SALES</td><td class="num" style="padding:12px 10px;font-size:15px;color:#1a7a4a">${netSales.toLocaleString()}</td></tr>
+          <tr style="background:#e6f9f0;font-weight:800"><td colspan="8" style="padding:12px 10px;font-size:13px">${data.scopeLabel ? 'MATCHING PRODUCT SALES' : 'NET SALES'}</td><td class="num" style="padding:12px 10px;font-size:15px;color:#1a7a4a">${(data.scopeLabel ? totalRevenue : netSales).toLocaleString()}</td></tr>
         </tfoot>
       </table>
 
@@ -514,6 +519,7 @@ export function exportDetailPDF(data: ExportData) {
         </div>
         <div>
           <div class="doc-title">Detailed Sales Day Book</div>
+          ${data.scopeLabel ? `<div class="doc-meta">Wholesale · ${data.scopeLabel}</div>` : ''}
           <div class="doc-meta">Period: ${fromDate} to ${toDate}<br>Generated: ${now}<br>${filtered.length} vouchers</div>
         </div>
       </div>
