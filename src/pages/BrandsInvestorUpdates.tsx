@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/useAuth'
+import { BrandsCostRegister } from './BrandsCostRegister'
 import { today, tzs } from '../lib/utils'
 
 const categories = [
@@ -60,13 +61,26 @@ interface ProductActivity {
   resale_value: number
 }
 
+interface ProfitData {
+  opening: {item: string; kind: string; amount: number}[]
+  sales: number
+  cogs: number | null
+  direct: number
+  recharges: number
+  refs: string[]
+  issues: string[]
+  vouchers: {ref: string; name: string; qty: number; amount: number}[]
+}
+const handover = '2026-12-04'
+
 export default function BrandsInvestorUpdates() {
   const { can } = useAuth()
   const [productSearch, setProductSearch] = useState('')
   const [savingProduct, setSavingProduct] = useState(false)
   const [productError, setProductError] = useState('')
   const [activity, setActivity] = useState<{ key: string; products: ProductActivity[] } | null>(null)
-  const [from, setFrom] = useState(() => today().slice(0, 8) + '01')
+  const [history, setHistory] = useState(true)
+  const [from, setFrom] = useState(() => [handover, today().slice(0, 8) + '01'].sort()[1])
   const [to, setTo] = useState(today)
   const [entries, setEntries] = useState<Entry[]>([])
   const [entry, setEntry] = useState(() => emptyEntry(today()))
@@ -78,7 +92,7 @@ export default function BrandsInvestorUpdates() {
   const [draft, setDraft] = useState('')
   const [message, setMessage] = useState('')
   const [refresh, setRefresh] = useState(0)
-  const [live, setLive] = useState<{ key: string; amount: number; count: number; refs: string[] } | null>(null)
+  const [live, setLive] = useState<(ProfitData & { key: string }) | null>(null)
   const [loadError, setLoadError] = useState('')
   const periodKey = from + '/' + to + '/' + refresh
   useEffect(() => {
@@ -92,10 +106,10 @@ export default function BrandsInvestorUpdates() {
         if (error) setProductError('Could not load investor products. Please refresh.')
         else setActivity({ key: periodKey, products: data as ProductActivity[] })
       })
-      supabase.rpc('brands_recharge_report', { p_from: from, p_to: to }).then(({ data, error }) => {
+      supabase.rpc('brands_trading_profit', { p_from: from, p_to: to }).then(({ data, error }) => {
         if (!current) return
         if (error) setLoadError(error.message)
-        else setLive({ key: periodKey, amount: Number(data.amount), count: Number(data.count), refs: data.refs })
+        else setLive({ ...data, key: periodKey })
       })
     }
     return () => { current = false }
@@ -126,15 +140,19 @@ export default function BrandsInvestorUpdates() {
   }
 
   const postedRefs = new Set(livePeriod?.refs.map(ref => ref.trim().toUpperCase()))
-  const periodEntries = entries.filter(item => item.date >= from && item.date <= to && !postedRefs.has(item.reference.trim().toUpperCase()))
+  const periodEntries = entries.filter(item => !history && item.date >= handover && item.date >= from && item.date <= to && !postedRefs.has(item.reference.trim().toUpperCase()))
   const pending = periodEntries.filter(item => item.attribution === 'review')
   const sum = (category: Category) => periodEntries.filter(item => item.category === category)
     .reduce((total, item) => total + brandsAmount(item), 0)
-  const revenue = sum('external-sale') + sum('intercompany-sale')
-  const directCosts = sum('cost-of-sales')
-  const operatingExpenses = sum('operating-expense') + (livePeriod?.amount ?? 0)
+  const openingTotal = (kind: string) => (livePeriod?.opening || []).filter(row => row.kind === kind)
+    .reduce((total, row) => total + Number(row.amount), 0)
+  const revenue = history ? openingTotal('revenue') : sum('external-sale') + Number(livePeriod?.sales || 0)
+  const costReady = !!livePeriod && (history ? livePeriod.opening.length > 0 : livePeriod.cogs !== null)
+  const directCosts = history ? openingTotal('cogs') : sum('cost-of-sales') + Number(livePeriod?.cogs || 0)
+  const operatingExpenses = history ? openingTotal('expense') : sum('operating-expense') + Number(livePeriod?.recharges || 0) + Number(livePeriod?.direct || 0)
   const grossProfit = revenue - directCosts
   const operatingResult = grossProfit - operatingExpenses
+  const periodLabel = history ? 'First shipment through the 4 December 2026 handover' : from + ' to ' + to
   const periodExpenses = periodEntries.filter(item => isExpense(item.category))
   const filteredExpenses = periodExpenses.filter(item => expenseFilter === 'all' || item.channel === expenseFilter)
   const displayedEntries = expenseFilter === 'all' ? entries : filteredExpenses
@@ -142,7 +160,7 @@ export default function BrandsInvestorUpdates() {
   const isRecharge = isBrandsRecharge(entry)
   const validPeriod = Boolean(from && to && from <= to)
 
-  function saveEntry(event: FormEvent<HTMLFormElement>) {
+  async function saveEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const reference = entry.reference.trim()
     const amount = money(entry.amount)
@@ -153,7 +171,7 @@ export default function BrandsInvestorUpdates() {
       return
     }
     if (postedRefs.has(reference.toUpperCase()) || isRecharge) {
-      setMessage('Record Maternity-paid Brands expenses in Cash Payment. Posted recharges are already included.')
+      setMessage('Record Maternity-paid Brands expenses in Cash Payment. Posted source references are included automatically.')
       return
     }
     if (entries.some(item => item.reference === reference && item.reference !== editReference)) {
@@ -170,6 +188,16 @@ export default function BrandsInvestorUpdates() {
       return
     }
 
+    if (entry.date < handover) { setMessage('Earlier spending is included in the opening figures.'); return }
+    if (entry.category === 'operating-expense' && ['brands','shared'].includes(entry.attribution)) {
+      if (entry.payer !== 'brands' || !note) { setMessage('Choose the payer and describe this expense. Use Cash Payment for Maternity-paid Brands expenses.'); return }
+      const { error } = await supabase.from('brands_direct_cost_entries').insert({
+        ref: reference.toUpperCase(), spent_on: entry.date, narration: note, amount: brandsAmount(entry),
+      })
+      if (error) { setMessage(error.code === '23505' ? 'This expense reference is already saved.' : error.message); return }
+      if (editReference) setEntries(current => current.filter(item => item.reference !== editReference))
+      setEntry(emptyEntry(entry.date)); setEditReference(null); setRefresh(value => value + 1); setMessage('Brands expense saved.'); return
+    }
     const savedEntry = isExpense(entry.category) ? { ...entry, reference, note, rechargeSettled: isRecharge && entry.rechargeSettled }
       : { ...entry, reference, note, channel: 'unclassified' as const, payer: 'unrecorded' as const }
     setEntries(current => editReference
@@ -182,10 +210,11 @@ export default function BrandsInvestorUpdates() {
   }
 
   function generateDraft() {
-    if (!products || savingProduct || !livePeriod || !validPeriod || (!periodEntries.length && !livePeriod.count && !productSales.length) || pending.length) {
+    if (!products || savingProduct || !livePeriod || !validPeriod || (!history && !periodEntries.length && !livePeriod.refs.length && !productSales.length) || pending.length) {
       setMessage('Select a valid reporting period with transactions and resolve every record awaiting review.')
       return
     }
+    if (!costReady) { setMessage('Complete the missing landed costs before generating a profit update.'); return }
     const capitalFields = [capital.cash, capital.nonCash, capital.allotted, capital.shareCapital, capital.valuation].map(money)
     if (capitalFields.some(value => value !== null && (!validAmount(value) || value < 0))
       || (money(capital.valuation) !== null && (!capital.valuationDate || !capital.valuationBasis.trim()))) {
@@ -198,20 +227,20 @@ export default function BrandsInvestorUpdates() {
       'Malkia Brands Ltd | Business update for invited prospects',
       'Private update for discussion',
       '',
-      `Reporting period: ${from} to ${to}`,
+      `Reporting period: ${periodLabel}`,
       `Sales revenue: ${tzs(revenue)}`,
     ]
     const shareholderLines = [
       'Malkia Brands Ltd | Shareholder update',
-      `Reporting period: ${from} to ${to}`,
+      `Reporting period: ${periodLabel}`,
       '',
       `Sales revenue: ${tzs(revenue)}`,
       `Cost of goods sold: ${tzs(directCosts)}`,
       `Gross profit: ${tzs(grossProfit)}`,
       `Operating expenses: ${tzs(operatingExpenses)}`,
-      `Operating result from allocated entries: ${tzs(operatingResult)}`,
-      `Inventory or supplier deposits: ${tzs(sum('inventory'))}`,
-      `Fixed asset purchases: ${tzs(sum('asset'))}`,
+      `Operating result before tax: ${tzs(operatingResult)}`,
+      ...(history ? [] : [`Inventory or supplier deposits recorded for this period: ${tzs(sum('inventory'))}`]),
+      `Fixed asset purchases: ${tzs(history ? openingTotal('asset') : sum('asset'))}`,
       '',
       `Net investor cash contributions: ${showAmount(capital.cash)}`,
       `Non-cash contributions: ${showAmount(capital.nonCash)}`,
@@ -220,10 +249,12 @@ export default function BrandsInvestorUpdates() {
       `Valuation: ${showAmount(capital.valuation)}${capital.valuation ? ` (${capital.valuationDate}; ${capital.valuationBasis.trim()})` : ''}`,
       `Dividends: ${capital.dividends}`,
     ]
-    const financialActivity = periodEntries.length > 0 || livePeriod.count > 0
+    const financialActivity = history || periodEntries.length > 0 || livePeriod.refs.length > 0
     const lines = financialActivity ? (audience === 'shareholders' ? shareholderLines : prospectLines)
-      : [audience === 'shareholders' ? shareholderLines[0] : prospectLines[0], `Reporting period: ${from} to ${to}`, 'Financial figures awaiting entry.']
-    if (productSales.length) lines.push('', 'Wholesale resales of selected products (before returns)',
+      : [audience === 'shareholders' ? shareholderLines[0] : prospectLines[0], `Reporting period: ${periodLabel}`, 'Financial figures awaiting entry.']
+    if (history) lines.push('Historical figures are management-reported and assume Brands bore the listed costs. Depreciation and tax have not been deducted.')
+    if (audience === 'prospects' && financialActivity) lines.push(`Operating result before tax: ${tzs(operatingResult)}`)
+    if (!history && productSales.length) lines.push('', 'Wholesale resales of selected products (before returns)',
       ...productSales.map(product => `${product.product_name} — ${Number(product.units).toLocaleString()} units · ${tzs(Number(product.resale_value))}`))
     if (highlights.trim()) lines.push('', 'Trading highlights', highlights.trim())
     setDraft(['DRAFT FOR REVIEW', ...lines].join('\n'))
@@ -247,29 +278,44 @@ export default function BrandsInvestorUpdates() {
     <div className="page" onChange={() => { if (draft) setDraft('') }}>
       <div className="page-header"><div>
         <div className="page-title">Malkia Brands investor updates</div>
-        <div className="page-sub">Posted supplier recharges load automatically. Add other reviewed figures for this draft session.</div>
+        <div className="page-sub">Brands supply sales, landed costs and operating expenses.</div>
       </div></div>
 
       <section className="card" aria-label="Reporting period">
-        <div style={fieldGrid}>
-          <label style={fieldStyle}>From<input className="form-input" type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
-          <label style={fieldStyle}>Through<input className="form-input" type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
-        </div>
-        <p role="status">{loadError || (livePeriod
-          ? `${livePeriod.count} posted supplier recharges · ${tzs(livePeriod.amount)} included in operating expenses`
-          : 'Loading posted supplier recharges…')}</p>
+        <label style={fieldStyle}>Profit report<select className="form-input" value={history ? 'history' : 'live'} onChange={e => {
+          setHistory(e.target.value === 'history')
+          if (!from || !to || to < from) { setFrom(handover); setTo(today()) }
+        }}>
+          <option value="history">Historical · first shipment</option><option value="live">Live · since 4 December 2026</option>
+        </select></label>
+        {!history && <div style={fieldGrid}>
+          <label style={fieldStyle}>From<input className="form-input" type="date" min={handover} value={from} onChange={e => setFrom(e.target.value < handover ? handover : e.target.value)} /></label>
+          <label style={fieldStyle}>Through<input className="form-input" type="date" min={from} value={to} onChange={e => setTo(e.target.value)} /></label>
+        </div>}
+        <p>{history ? '636 cartons sold at TZS 340,000 per carton. Management figures assume Brands bore the listed costs. The van and purchase broker, computers, retail stands and office fit-out are treated as assets. The combined software costs are expensed pending a breakdown. Depreciation and tax are awaiting review.' :
+          'Posted Maternity purchases from Brands after 4 December 2026 at 16:30 EAT, less returns. Pants are valued at TZS 340,000 per 24 packs. Other products use the billed line amount.'}</p>
         <button type="button" className="btn btn-sm" onClick={() => setRefresh(value => value + 1)}>Refresh report</button>
-        <dl style={fieldGrid}>
-          <div><dt>Brands revenue</dt><dd>{tzs(revenue)}</dd></div>
-          <div><dt>Gross profit</dt><dd>{tzs(grossProfit)}</dd></div>
-          <div><dt>Operating expenses</dt><dd>{tzs(operatingExpenses)}</dd></div>
-          <div><dt>Operating result</dt><dd>{tzs(operatingResult)}</dd></div>
-          <div><dt>Records awaiting review</dt><dd>{pending.length}</dd></div>
-        </dl>
+        {!livePeriod ? <p role="status">{loadError || 'Loading financial figures…'}</p> : <>
+          <dl style={fieldGrid}>
+            <div><dt>Brands revenue</dt><dd>{tzs(revenue)}</dd></div>
+            <div><dt>Cost of goods sold</dt><dd>{costReady ? tzs(directCosts) : 'Awaiting cost'}</dd></div>
+            <div><dt>Gross profit</dt><dd>{costReady ? tzs(grossProfit) : 'Awaiting cost'}</dd></div>
+            <div><dt>Operating expenses</dt><dd>{tzs(operatingExpenses)}</dd></div>
+            <div><dt>{history ? 'Operating profit before depreciation and tax' : 'Operating result before tax'}</dt><dd>{costReady ? tzs(operatingResult) : 'Awaiting cost'}</dd></div>
+            {history && <div><dt>Asset purchases</dt><dd>{tzs(openingTotal('asset'))}</dd></div>}
+          </dl>
+          {history ? <details><summary>Historical figures and expense breakdown</summary><table className="tbl"><thead><tr><th>Item</th><th>Treatment</th><th>TZS</th></tr></thead>
+            <tbody>{livePeriod.opening.map(row => <tr key={row.item}><td>{row.item}</td><td>{{asset:'Asset',expense:'Operating expense',cogs:'Cost of goods sold',revenue:'Revenue'}[row.kind]}</td><td>{tzs(row.amount)}</td></tr>)}</tbody></table></details>
+          : <><p>Brands-paid expenses {tzs(livePeriod.direct)} · Paid by Maternity for Brands {tzs(livePeriod.recharges)}</p>
+              {livePeriod.issues.length > 0 && <p role="alert">Landed cost needed for {livePeriod.issues.join(', ')}</p>}
+              <details><summary>Supplier purchase and return lines ({livePeriod.vouchers.length})</summary>
+                <ul>{livePeriod.vouchers.map((v,i) => <li key={i}>{v.ref} · {v.name} · {Number(v.qty)} units · {tzs(v.amount)}</li>)}</ul></details></>}
+        </>}
       </section>
 
       <section className="card" style={sectionStyle}>
         <h2>Investor products</h2>
+        {history && <p>Live product tracking for {from} through {to}. The first shipment uses the confirmed historical total.</p>}
         <p>Choose the products tracked in investor updates and wholesale sales reports. Units sold count from the first qualifying purchase or goods receipt from Malkia Brands.</p>
         <label style={fieldStyle}>Find a product<input type="search" className="form-input" value={productSearch}
           placeholder="Search the catalogue by name or SKU" onChange={e => setProductSearch(e.target.value)} /></label>
@@ -289,13 +335,14 @@ export default function BrandsInvestorUpdates() {
           </table>{!visibleProducts.length && <p>{search ? 'No matching products.' : 'Search the catalogue to include a product.'}</p>}</div>}
       </section>
 
-      <section className="card" style={sectionStyle}>
-        <h2>Transaction allocation</h2>
+      {!history && <BrandsCostRegister products={selectedProducts} canManage={can('accounting.create')} onSave={() => setRefresh(value => value + 1)} />}
+      {!history && <section className="card" style={sectionStyle}>
+        <h2>Other transactions</h2><p>Brands-paid operating expenses are saved for future reports. Other adjustments apply to this draft session.</p>
         <form onSubmit={saveEntry}>
           <div style={fieldGrid}>
             <label style={fieldStyle}>Source reference<input className="form-input" value={entry.reference} onChange={e => setEntry({ ...entry, reference: e.target.value })} required /></label>
             <label style={fieldStyle}>Date<input className="form-input" type="date" value={entry.date} onChange={e => setEntry({ ...entry, date: e.target.value })} required /></label>
-            <label style={fieldStyle}>Category<select className="form-input" value={entry.category} onChange={e => setEntry({ ...entry, category: e.target.value as Category })}>{categories.map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
+            <label style={fieldStyle}>Category<select className="form-input" value={entry.category} onChange={e => setEntry({ ...entry, category: e.target.value as Category })}>{categories.filter(([key]) => key !== 'intercompany-sale').map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
             <label style={fieldStyle}>Attribution<select className="form-input" value={entry.attribution} onChange={e => setEntry({ ...entry, attribution: e.target.value as Attribution })}>
               <option value="review">Awaiting review</option><option value="brands">Malkia Brands</option><option value="maternity">Malkia Maternity</option><option value="shared">Shared expense</option>
             </select></label>
@@ -334,7 +381,7 @@ export default function BrandsInvestorUpdates() {
             <td><button type="button" className="btn btn-sm" aria-label={`Edit ${item.reference}`} onClick={() => { setEntry(item); setEditReference(item.reference); setMessage('') }}>Edit</button></td>
           </tr>)}</tbody>
         </table></div></div>}
-      </section>
+      </section>}
 
       <section className="card" style={sectionStyle}>
         <h2>Share capital, valuation and dividends</h2>
