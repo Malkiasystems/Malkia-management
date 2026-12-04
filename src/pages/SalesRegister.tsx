@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useAuth } from '../lib/useAuth'
 import { useSalespeople } from '../lib/useSalespeople'
 import { supabase } from '../lib/supabase'
@@ -16,6 +16,7 @@ import { fmtDualQty, fmtCartonBreakdown, cartonsToPieces } from '../lib/uom'
 import { useCostVisibility, HIDDEN } from '../lib/costVisibility'
 import { consumeSalesRegisterTab, rememberSalesRegisterTab, subscribeSalesRegisterTab } from '../lib/salesRegisterTab'
 import { printHtmlDocument } from '../lib/printDocument'
+import { loadOpenReceivables, receivablesDate, summarizeReceivables } from '../lib/customerReceivables'
 
 // Same PDF chrome as PnL / TrialBalance / BalanceSheet (each page keeps a copy).
 const MALKIA_PDF_HEADER = (title: string, subtitle: string, date: string) => `
@@ -262,7 +263,10 @@ export default function SalesRegister({ onEdit }: Props = {}) {
   const { categories } = useCategories()
 
   // Outstanding receivables
-  const [outstanding, setOutstanding] = useState<{ customer_id: string; customer_name: string; remaining: number; days_overdue: number }[]>([])
+  const [receivables, setReceivables] = useState<ReturnType<typeof summarizeReceivables> | null>(null)
+  const [receivablesError, setReceivablesError] = useState('')
+  const [receivablesAsAt, setReceivablesAsAt] = useState('')
+  const receivablesRequest = useRef<AbortController | null>(null)
 
   // Customers tab sort
   const [custSortCol, setCustSortCol] = useState<keyof CustomerRow>('revenue')
@@ -319,6 +323,25 @@ export default function SalesRegister({ onEdit }: Props = {}) {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
 
   // ── Data Loading ──────────────────────────────────────────
+  const loadOutstanding = useCallback(async () => {
+    receivablesRequest.current?.abort()
+    const request = new AbortController()
+    receivablesRequest.current = request
+    const asAt = receivablesDate()
+    setReceivablesError('')
+    setReceivables(null)
+    try {
+      const items = await loadOpenReceivables(asAt, request.signal)
+      if (request.signal.aborted) return
+      setReceivables(summarizeReceivables(items))
+      setReceivablesAsAt(asAt)
+    } catch (error) {
+      if (!request.signal.aborted) {
+        setReceivablesError(error instanceof Error ? error.message : 'Please try again.')
+      }
+    }
+  }, [])
+
   const loadSales = useCallback(async (from?: string, to?: string) => {
     const f = from || fromDate, t = to || toDate
     const dErr = (!f || !t)
@@ -328,6 +351,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
     if (dErr) return
     setLoadError('')
     setLoading(true)
+    void loadOutstanding()
     // Paged fetch: Supabase caps a response at 1000 rows. One query over a
     // wide range silently truncated the register (2k+ vouchers in prod), so
     // totals were wrong with no error. Page until a short page comes back.
@@ -356,26 +380,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
     }
     setSales(all)
     setLoading(false)
-    loadOutstanding()
-  }, [fromDate, toDate])
-
-  const loadOutstanding = useCallback(async () => {
-    const { data } = await supabase.from('customer_ledger_entries')
-      .select('customer_id, remaining_amount, due_date, posting_date, customers(name)')
-      .eq('is_open', true).gt('remaining_amount', 0)
-    if (!data) return
-    const today = new Date()
-    const byCustomer: Record<string, { customer_id: string; customer_name: string; remaining: number; days_overdue: number }> = {}
-    data.forEach((e: any) => {
-      const due = e.due_date ? new Date(e.due_date) : new Date(e.posting_date)
-      const days = Math.floor((today.getTime() - due.getTime()) / 86400000)
-      const key = e.customer_id
-      if (!byCustomer[key]) byCustomer[key] = { customer_id: key, customer_name: e.customers?.name || 'Unknown', remaining: 0, days_overdue: 0 }
-      byCustomer[key].remaining += (e.remaining_amount || 0)
-      if (days > byCustomer[key].days_overdue) byCustomer[key].days_overdue = days
-    })
-    setOutstanding(Object.values(byCustomer).sort((a, b) => b.remaining - a.remaining))
-  }, [])
+  }, [fromDate, toDate, loadOutstanding])
 
   // Open customer ledger drawer — walk-in customers (synthetic IDs starting with __walkin_) have no ledger
   const openCustomerLedger = async (c: CustomerRow) => {
@@ -635,7 +640,10 @@ export default function SalesRegister({ onEdit }: Props = {}) {
     setTargetProgress(results)
   }, [targets, progressForTarget])
 
-  useEffect(() => { loadSales() }, [])
+  useEffect(() => {
+    loadSales()
+    return () => receivablesRequest.current?.abort()
+  }, [])
   useEffect(() => { if (tab === 'compare') loadCompareSales() }, [tab, compareFrom, compareTo])
   useEffect(() => { if (tab === 'targets') { loadProducts(); loadTargetProgress() } }, [tab, targets])
 
@@ -701,8 +709,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
   const cashPct = totalRevenue > 0 ? Math.round((cashTotal / totalRevenue) * 100) : 0
   const creditPct = totalRevenue > 0 ? Math.round((creditTotal / totalRevenue) * 100) : 0
 
-  // Total outstanding from credit sales (from ledger, not sales window)
-  const totalOutstanding = outstanding.reduce((s, o) => s + o.remaining, 0)
+  const outstanding = receivables?.debtors ?? []
   const overdueCount = outstanding.filter(o => o.days_overdue > 0).length
 
   // Product aggregation
@@ -1183,15 +1190,20 @@ export default function SalesRegister({ onEdit }: Props = {}) {
           </div>
 
           {/* Outstanding receivables panel */}
-          {outstanding.length > 0 && (
+          {receivablesError && <div className="card" role="alert" style={{ marginBottom: 20 }}>
+            Could not load outstanding receivables. {receivablesError}{' '}
+            <button className="btn btn-ghost btn-sm" onClick={loadOutstanding}>Retry</button>
+          </div>}
+          {receivables && (
             <div className="card" style={{ marginBottom: 20, borderLeft: overdueCount > 0 ? '3px solid var(--red)' : '3px solid var(--yellow)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
                 <div>
                   <div className="card-title">Outstanding Receivables</div>
-                  <div className="card-sub">Unpaid credit sales across all periods · {outstanding.length} customers</div>
+                  <div className="card-sub">Net open balances as of {receivablesAsAt} · {outstanding.length} {outstanding.length === 1 ? 'customer owes' : 'customers owe'}</div>
+                  {receivables.credits > 0 && <div className="card-sub">{tzs(receivables.credits)} in customer credits included</div>}
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontFamily: 'var(--display)', fontSize: 22, fontWeight: 800, color: overdueCount > 0 ? 'var(--red)' : 'var(--yellow)' }}>{tzs(totalOutstanding)}</div>
+                  <div style={{ fontFamily: 'var(--display)', fontSize: 22, fontWeight: 800, color: overdueCount > 0 ? 'var(--red)' : 'var(--yellow)' }}>{tzs(receivables.net)}</div>
                   <div style={{ fontSize: 11, color: 'var(--text3)', fontFamily: 'var(--mono)' }}>{overdueCount} overdue · {outstanding.length - overdueCount} current</div>
                 </div>
               </div>
@@ -1199,14 +1211,18 @@ export default function SalesRegister({ onEdit }: Props = {}) {
                 <table>
                   <thead><tr><th>Customer</th><th className="td-right">Outstanding</th><th className="td-right">Max Days Overdue</th><th>Status</th></tr></thead>
                   <tbody>
-                    {outstanding.slice(0, 5).map((o, i) => (
-                      <tr key={i} onClick={() => openCustomerLedgerById(o.customer_id, o.customer_name)} style={{ cursor: 'pointer' }} onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface2)')} onMouseLeave={e => (e.currentTarget.style.background = '')}>
+                    {outstanding.slice(0, 5).map(o => (
+                      <tr key={o.customer_id} onClick={() => openCustomerLedgerById(o.customer_id, o.customer_name)} style={{ cursor: 'pointer' }} onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface2)')} onMouseLeave={e => (e.currentTarget.style.background = '')}>
                         <td className="td-bold">{o.customer_name}</td>
                         <td className="td-right td-mono" style={{ color: o.days_overdue > 30 ? 'var(--red)' : o.days_overdue > 0 ? 'var(--yellow)' : 'var(--text)', fontWeight: 600 }}>{o.remaining.toLocaleString()}</td>
                         <td className="td-right td-mono" style={{ color: 'var(--text3)' }}>{Math.max(0, o.days_overdue)}d</td>
                         <td><span className={`pill ${o.days_overdue > 30 ? 'pill-red' : o.days_overdue > 0 ? 'pill-yellow' : 'pill-green'}`} style={{ fontSize: 10 }}>{o.days_overdue > 30 ? 'Overdue 30+' : o.days_overdue > 0 ? 'Overdue' : 'Current'}</span></td>
                       </tr>
                     ))}
+                    {outstanding.length === 0 && <tr><td colSpan={4}>No customers have a net balance due.</td></tr>}
+                    {receivables.creditBalances > 0 && <tr><td colSpan={4} className="card-sub">
+                      The total includes {tzs(receivables.creditBalances)} held on accounts with a credit balance.
+                    </td></tr>}
                     {outstanding.length > 5 && (
                       <tr><td colSpan={4} style={{ textAlign: 'center', fontSize: 11, color: 'var(--text3)', padding: '8px 0' }}>+ {outstanding.length - 5} more · see AR Aging Report for full detail</td></tr>
                     )}

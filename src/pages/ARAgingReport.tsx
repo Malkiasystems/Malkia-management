@@ -1,16 +1,11 @@
 import TradeReconciliation from '../components/TradeReconciliation'
 import { useState, useEffect } from 'react'
-import { supabase } from '../lib/supabase'
-import { tzs, localIso } from '../lib/utils'
+import { loadOpenReceivables, receivablesDate, summarizeReceivables } from '../lib/customerReceivables'
+import type { OpenReceivable } from '../lib/customerReceivables'
+import { tzs } from '../lib/utils'
 import { printHtmlDocument } from '../lib/printDocument'
 
-interface AREntry {
-  id: string
-  customer_id: string; customer_name: string; whatsapp: string
-  document_ref: string; document_type: string; posting_date: string
-  due_date: string; amount: number; remaining_amount: number
-  days_overdue: number; bucket: string
-}
+type AREntry = OpenReceivable & { bucket: string }
 
 const Ic = ({ n, s = 14, c = 'currentColor' }: { n: string; s?: number; c?: string }) => {
   const p = { width: s, height: s, fill: 'none', stroke: c, strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, viewBox: '0 0 24 24' }
@@ -36,50 +31,29 @@ export default function ARAgingReport() {
   const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(true)
   const [showExport, setShowExport] = useState(false)
-  const [asAt] = useState(localIso(new Date()))
+  const [asAt, setAsAt] = useState(receivablesDate)
 
   useEffect(() => { load() }, [])
 
   const load = async () => {
     setLoading(true)
     setLoadError('')
-    const data = []
-    for (let offset = 0; ; offset += 500) {
-      const { data: page, error } = await supabase.from('customer_ledger_entries')
-        .select(`id, customer_id, document_ref, document_type, posting_date, due_date, amount, remaining_amount, is_open, customers(name, whatsapp)`)
-        .eq('is_open', true).neq('remaining_amount', 0).order('posting_date', { ascending: true })
-        .order('id').range(offset, offset + 499)
-      if (error) {
-        setLoadError(error.message)
-        setLoading(false)
-        return
-      }
-      data.push(...(page || []))
-      if (!page || page.length < 500) break
+    const date = receivablesDate()
+    try {
+      const items = await loadOpenReceivables(date)
+      setEntries(items.map(item => ({
+        ...item,
+        bucket: item.remaining_amount < 0 ? 'Credits on account' : getBucket(item.days_overdue),
+      })))
+      setAsAt(date)
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Please try again.')
+    } finally {
+      setLoading(false)
     }
-    const today = new Date()
-    const parsed: AREntry[] = data.map((e: any) => {
-      const due = e.due_date ? new Date(e.due_date) : new Date(e.posting_date)
-      const days = Math.floor((today.getTime() - due.getTime()) / 86400000)
-      return {
-        id: e.id, customer_id: e.customer_id,
-        customer_name: e.customers?.name || 'Unknown',
-        whatsapp: e.customers?.whatsapp || '—',
-        document_ref: e.document_ref,
-        document_type: e.document_type,
-        posting_date: e.posting_date,
-        due_date: e.due_date || e.posting_date,
-        amount: e.amount,
-        remaining_amount: e.remaining_amount,
-        days_overdue: days,
-        bucket: e.remaining_amount < 0 ? 'Credits on account' : getBucket(days),
-      }
-    })
-    setEntries(parsed)
-    setLoading(false)
   }
 
-  const total = entries.reduce((s, e) => s + e.remaining_amount, 0)
+  const total = summarizeReceivables(entries).net
   const byBucket = BUCKETS.reduce((g, b) => {
     g[b] = entries.filter(e => e.bucket === b).reduce((s, e) => s + e.remaining_amount, 0)
     return g
