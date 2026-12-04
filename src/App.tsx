@@ -101,6 +101,7 @@ const Bundles = lazy(() => import('./pages/Bundles'))
 const PricingPage = lazy(() => import('./pages/PricingPage'))
 
 // Investors
+const BrandsInvestorUpdates = lazy(() => import('./pages/BrandsInvestorUpdates'))
 const InvestorsHub = lazy(() => import('./pages/InvestorsHub'))
 
 // Vouchers
@@ -377,6 +378,7 @@ const EXTENDED_BREADCRUMBS: Record<string, string> = {
   'report-templates': 'Settings / Report Templates',
   'suppliers': 'Suppliers',
   'investors-hub': 'Investors Hub',
+  'investors-reports': 'Malkia Brands Investor Updates',
   'import-order': 'Import Orders',
   'purchase': 'Purchase',
   'internal-use': 'Internal Use',
@@ -737,8 +739,9 @@ function AppContent() {
       case 'regional-backup-settings':  return <RegionalBackupSettings onNav={navigate} />
 
       // Investors
+      case 'investors-reports': return <BrandsInvestorUpdates />
       case 'investors':
-      case 'investors-hub':     return <InvestorsHub />
+      case 'investors-hub':     return <InvestorsHub openReports={() => navigate('investors-reports')} />
       
       // CRM Module Routes
       case 'crm':

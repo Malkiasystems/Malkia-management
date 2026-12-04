@@ -25,7 +25,7 @@ import type { Page } from '../../lib/types'
 interface Props { onNav: (p: Page) => void }
 
 interface DBAccount { id: string; code: string; name: string; type: string; category: string; balance?: number | null; parent_id?: string | null; allow_direct_posting?: boolean | null; sort_order?: number | null }
-interface DBSupplier { id: string; name: string; balance_tzs: number; ap_account_id: string | null; is_supplier?: boolean | null; is_vendor?: boolean | null }
+interface DBSupplier { is_brands_intercompany: boolean; id: string; name: string; balance_tzs: number; ap_account_id: string | null; is_supplier?: boolean | null; is_vendor?: boolean | null }
 
 export default function CashPayment({ onNav }: Props) {
   const { user, can, isSuperAdmin } = useAuth()
@@ -82,6 +82,9 @@ export default function CashPayment({ onNav }: Props) {
   // payouts through 6410/6411 double-counts: the cost stays on the P&L
   // forever while the float never comes down.
   const [payeeType, setPayeeType] = useState<'supplier' | 'vendor' | 'other' | 'delivery'>('supplier')
+  const [brandsRecharge, setBrandsRecharge] = useState(false)
+  const [brandsCategoryId, setBrandsCategoryId] = useState('')
+  const brandsSupplier = suppliers.find(s => s.is_brands_intercompany)
   const [quickAdd, setQuickAdd] = useState<PayeeRole | null>(null)
   const supplierList = suppliers.filter(sp => sp.is_supplier !== false)
   const vendorList = suppliers.filter(sp => sp.is_vendor !== false)
@@ -109,7 +112,7 @@ export default function CashPayment({ onNav }: Props) {
   useEffect(() => {
     let current = true
     setBills([])
-    setBillChoice('fifo')
+    setBillChoice(brandsRecharge ? 'credit' : 'fifo')
     if (payeeType === 'supplier' && form.supplierId) {
       supabase.from('vendor_ledger_entries').select('id,document_ref,remaining_amount')
         .eq('supplier_id', form.supplierId).eq('document_type','invoice').eq('is_open',true)
@@ -118,7 +121,7 @@ export default function CashPayment({ onNav }: Props) {
         })
     }
     return () => { current = false }
-  }, [payeeType, form.supplierId, form.date])
+  }, [payeeType, form.supplierId, form.date, brandsRecharge])
   const selectedAp = suppliers.find(s => s.id === form.supplierId)?.ap_account_id
   const apAccount = accounts.find(a => selectedAp ? a.id === selectedAp : a.code === '2010')
   // Delivery & Shipping payouts lock to 2085 the same way: the debit is the
@@ -152,7 +155,7 @@ export default function CashPayment({ onNav }: Props) {
   }
 
   const loadSuppliers = async () => {
-    const { data } = await supabase.from('suppliers').select('id, name, balance_tzs, ap_account_id, is_supplier, is_vendor').eq('is_active', true).order('name')
+    const { data } = await supabase.from('suppliers').select('id, name, balance_tzs, ap_account_id, is_supplier, is_vendor, is_brands_intercompany').eq('is_active', true).order('name')
     if (data) setSuppliers(data)
   }
 
@@ -229,6 +232,7 @@ export default function CashPayment({ onNav }: Props) {
 
       const payload = {
         payeeType, billChoice,
+        ...(brandsRecharge ? { brandsCategoryId, brandsPayee: form.payTo.trim() } : {}),
         form: { date: form.date, ref: draftRef, paidTo: form.payTo, notes: form.narration },
         lines: [{ desc: form.narration || form.payTo, amount, accountId: form.expAccount }],
         cashAccountId: form.cashAccount,
@@ -274,6 +278,9 @@ export default function CashPayment({ onNav }: Props) {
     if (!form.cashAccount) { showToast('Please select cash/bank account', 'error'); return }
     if (!form.expAccount) { showToast('Please select expense/debit account', 'error'); return }
     if ((payeeType === 'supplier' || (requireVendor && payeeType === 'vendor')) && !form.supplierId) { showToast('Select the supplier or vendor being paid.', 'error'); return }
+    if (brandsRecharge && (!brandsSupplier || form.supplierId !== brandsSupplier.id || !brandsCategoryId || !form.narration.trim())) {
+      showToast('Select a Brands expense category and enter the narration.', 'error'); return
+    }
     // Supplier payments settle a liability, not an expense. If the lock has
     // been defeated by a stale draft or a missing account, refuse rather
     // than let GL and subledger diverge again.
@@ -332,7 +339,8 @@ export default function CashPayment({ onNav }: Props) {
       if (!cashAcct || !expAcct) throw new Error('Accounts not found')
 
       if (form.supplierId && (payeeType === 'supplier' || payeeType === 'vendor')) {
-        const { data, error } = await supabase.rpc('post_trade_voucher', { p: {
+        const { data, error } = await supabase.rpc(brandsRecharge ? 'post_brands_supplier_recharge' : 'post_trade_voucher', { p: {
+          ...(brandsRecharge ? { brands_category_id: brandsCategoryId, brands_payee: form.payTo.trim() } : {}),
           kind: 'cash_payment', request_id: paymentKey.current, party_id: form.supplierId, date: form.date,
           amount, cash_id: cashAcct.id, method: payMethod, notes: form.narration,
           payment_ref: form.chequeNo.trim(), branch: form.branch, bill_choice: billChoice, payee_type: payeeType, debit_id: expAcct.id,
@@ -445,7 +453,20 @@ export default function CashPayment({ onNav }: Props) {
             <FG label="Voucher Ref" req><input className="form-input" value={form.ref} readOnly  /></FG>
             <FG label="Date" req><input type="date" className="form-input" value={form.date} onChange={e => set('date', e.target.value)} /></FG>
           </div>
-          <FG label="Payee Type" req>
+          <label style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <input type="checkbox" checked={brandsRecharge} disabled={!brandsSupplier} onChange={e => {
+              const checked = e.target.checked
+              setBrandsRecharge(checked)
+              setPayeeType('supplier')
+              setForm(f => ({ ...f, supplierId: checked ? brandsSupplier!.id : '', payTo: '', expAccount: apAccount?.id || '' }))
+            }} />
+            Paid by Maternity on behalf of Brands
+          </label>
+          {brandsRecharge && <FG label="Brands expense category" req>
+            <CategorySelect accounts={accounts.filter(a => a.type === 'expense' && a.allow_direct_posting !== false)}
+              value={brandsCategoryId} onChange={setBrandsCategoryId} placeholder="Select the category for the investor report" />
+          </FG>}
+          {!brandsRecharge && <FG label="Payee Type" req>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className={`btn btn-sm ${payeeType === 'supplier' ? 'btn-primary' : 'btn-ghost'}`}
                 onClick={() => switchPayeeType('supplier')}>Supplier</button>
@@ -457,10 +478,10 @@ export default function CashPayment({ onNav }: Props) {
                 onClick={() => switchPayeeType('delivery')}>Delivery & Shipping</button>
             </div>
             <GuideTip>Who is this money going to? <strong>Supplier</strong> = someone who supplies you stock — their balance and statement update, and the payment settles what you owe them. <strong>Vendor</strong> = operational providers like rent, internet, transport or services. <strong>Other</strong> = a one-off payee typed by hand; nothing is tracked against a saved account. <strong>Delivery &amp; Shipping</strong> = paying riders or shipping companies the delivery money collected on sales — it settles the 2085 float (their money, not an expense).</GuideTip>
-          </FG>
+          </FG>}
           {payeeType === 'supplier' && (
             <FG label="Supplier" req>
-              <select className="form-input" value={form.supplierId}
+              <select className="form-input" disabled={brandsRecharge} value={form.supplierId}
                 onChange={e => e.target.value === '__add__' ? setQuickAdd('supplier') : handleSupplierChange(e.target.value)}>
                 <option value="">— Select supplier —</option>
                 {supplierList.map(sp => <option key={sp.id} value={sp.id}>{sp.name} · Balance: TZS {sp.balance_tzs?.toLocaleString()}</option>)}
