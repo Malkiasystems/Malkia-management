@@ -570,7 +570,9 @@ async function executeCashPayment(c: ExecuteContext): Promise<ExecutorResult> {
   if (lookupError) return { success: false, error: lookupError.message }
   // Older requests identify the payee on the voucher and the debit account on the approved line.
   if (pending.supplier_id && p.lines.length === 1) {
-    const { error } = await supabase.rpc('post_trade_voucher', { p: {
+    const recharge = Boolean(c.payload.brandsCategoryId)
+    const { error } = await supabase.rpc(recharge ? 'post_brands_supplier_recharge' : 'post_trade_voucher', { p: {
+      ...(recharge ? { brands_category_id: c.payload.brandsCategoryId, brands_payee: c.payload.brandsPayee } : {}),
       kind: 'cash_payment', request_id: c.requestId, pending_id: c.referenceId, party_id: pending.supplier_id,
       date: p.form.date, amount: p.total, cash_id: p.cashAccountId, method: pending.payment_method,
       payment_ref: pending.payment_ref, notes: p.form.notes, branch: pending.branch, bill_choice: c.payload.billChoice || 'fifo',

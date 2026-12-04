@@ -28,6 +28,7 @@ export default function ReportsHub({ onNav }: Props) {
   const SECTIONS = [
     {
       title: 'Financial Statements', reports: [
+        { name: 'Malkia Brands Investor Updates', icon: 'pnl', page: 'investors-reports' as Page, desc: 'Includes posted Brands supplier recharges' },
         { name: 'Profit & Loss', icon: 'pnl', page: 'pnl' as Page, desc: 'Income vs expenses · Live' },
         { name: 'Balance Sheet', icon: 'balance', page: 'balance-sheet' as Page, desc: 'Assets = Liabilities + Equity' },
         { name: 'Trial Balance', icon: 'trial', page: 'trial-balance' as Page, desc: 'All account balances · Balanced check' },

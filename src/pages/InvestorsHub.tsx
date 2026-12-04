@@ -40,7 +40,7 @@ const EMPTY_SH = {
 
 type EqAction = 'share_payment' | 'ip_contribution' | 'dividend' | 'drawing'
 
-export default function InvestorsHub() {
+export default function InvestorsHub({ openReports }: { openReports: () => void }) {
   const { isSuperAdmin } = useAuth()
   const [tab, setTab] = useState<Tab>('Shareholders')
   const [toast, setToast] = useState('')
@@ -394,7 +394,7 @@ export default function InvestorsHub() {
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 4, background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: 4, marginBottom: 20, width: 'fit-content' }}>
         {TABS.map(t => (
-          <button key={t} onClick={() => setTab(t)}
+          <button key={t} onClick={() => t === 'Investor Reports' ? openReports() : setTab(t)}
             style={{ padding: '8px 20px', fontSize: 12, fontWeight: 600, background: tab === t ? 'var(--accent)' : 'transparent', color: tab === t ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer', borderRadius: 'var(--r)', transition: 'all .15s' }}>
             {t}
           </button>
