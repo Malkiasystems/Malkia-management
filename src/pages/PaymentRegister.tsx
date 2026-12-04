@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
+import { BRANDS_RECHARGE_TAG, MATERNITY_VOUCHER_FILTER } from '../lib/brandsExpense'
 import { tzs, getPostedBy, localIso } from '../lib/utils'
 import { useExpenseBudgets, loadActualSpend, buildBudgetLines, getMonthPeriod } from '../lib/useExpenseBudgets'
 import type { BudgetLine } from '../lib/useExpenseBudgets'
@@ -148,13 +149,15 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
     setLoading(true)
     const f = from || fromDate
     const t = to || toDate
-    const { data } = await supabase.from('vouchers')
+    const payments = supabase.from('vouchers')
       .select('id, ref, type, posting_date, description, total_amount, payment_method, status, notes, posted_by, supplier_id, journal_id, expense_category, tags, suppliers(name)')
       .in('type', RELEVANT_TYPES)
       .gte('posting_date', f).lte('posting_date', t)
       .order('posting_date', { ascending: false })
       .order('ref', { ascending: false })
-    if (data) setRecords(data as any)
+    const { data, error } = await (mode === 'expense' ? payments.or(MATERNITY_VOUCHER_FILTER) : payments)
+    if (error) setToast({ msg: 'Could not load the register. Please refresh.', type: 'error' })
+    setRecords((data || []) as any)
 
     // Build expense-category map by looking up the debit line of each journal
     const journalIds = (data || []).map((d: any) => d.journal_id).filter(Boolean)
@@ -188,10 +191,11 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
     const pendingTypes = mode === 'expense'
       ? ['cash_payment', 'petty_cash']
       : ['cash_payment', 'petty_cash', 'bank_transfer']
-    const { count } = await supabase.from('vouchers')
+    const pending = supabase.from('vouchers')
       .select('id', { count: 'exact', head: true })
       .in('type', pendingTypes)
       .eq('status', 'pending_approval')
+    const { count } = await (mode === 'expense' ? pending.or(MATERNITY_VOUCHER_FILTER) : pending)
     setPendingCount(count || 0)
 
     setLoading(false)
@@ -200,7 +204,7 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
     // so it's effectively stable for the lifetime of this instance. Adding
     // it here keeps the lint rule happy without causing extra reloads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fromDate, toDate])
+  }, [fromDate, toDate, mode])
 
   // Budget comparison
   const loadBudgetComparison = useCallback(async () => {
@@ -240,6 +244,7 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
     const map: Record<string, CategoryRow> = {}
     filtered.forEach(r => {
       if (r.type !== 'cash_payment' && r.type !== 'petty_cash' && r.type !== 'bank_transfer') return
+      if (r.tags?.includes(BRANDS_RECHARGE_TAG)) return
       const cat = r.journal_id ? categoryMap[r.journal_id] : null
       const key = cat?.account_id || `__uncat_${r.type}`
       if (!map[key]) {
@@ -463,7 +468,7 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
               : tab === 'budget' ? 'Plan and track spending against actuals, by category · '
               : tab === 'vendors' ? 'Who you pay and how much · '
               : tab === 'recurring' ? 'Rent, subscriptions and standing costs · '
-              : 'Money leaving the business · payment vouchers · petty cash · '}
+              : 'Malkia Maternity payments and petty cash · '}
             <span className="sync-dot"></span> Live
           </div>
         </div>
@@ -635,7 +640,7 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
                           <td><span className={`pill ${TYPE_COLOR[r.type] || 'pill-gray'}`} style={{ fontSize: 9 }}>{TYPE_LABEL[r.type] || r.type}</span></td>
                           <td style={{ fontSize: 11 }}>{r.suppliers?.name || <span style={{ color: 'var(--text3)' }}>{r.description?.replace(/^Cash Payment — /, '') || '—'}</span>}</td>
                           <td style={{ fontSize: 11 }}>
-                            {cat ? (
+                            {r.tags?.includes(BRANDS_RECHARGE_TAG) ? 'Paid on behalf of Malkia Brands' : cat ? (
                               <span>
                                 <span style={{ fontFamily: 'var(--mono)', color: 'var(--text3)', marginRight: 4, fontSize: 10 }}>{cat.account_code}</span>
                                 {cat.account_name}

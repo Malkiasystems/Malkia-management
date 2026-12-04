@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../lib/supabase'
+import { useAuth } from '../lib/useAuth'
 import { today, tzs } from '../lib/utils'
 
 const categories = [
@@ -49,7 +50,22 @@ const isBrandsRecharge = (entry: Entry) => isExpense(entry.category)
 
 const dividendStatuses = ['Unrecorded', 'Not declared', 'Declared, unpaid', 'Partially paid', 'Paid'] as const
 
+interface ProductActivity {
+  product_id: string
+  product_name: string
+  sku: string
+  included: boolean
+  receipt_date: string | null
+  units: number
+  resale_value: number
+}
+
 export default function BrandsInvestorUpdates() {
+  const { can } = useAuth()
+  const [productSearch, setProductSearch] = useState('')
+  const [savingProduct, setSavingProduct] = useState(false)
+  const [productError, setProductError] = useState('')
+  const [activity, setActivity] = useState<{ key: string; products: ProductActivity[] } | null>(null)
   const [from, setFrom] = useState(() => today().slice(0, 8) + '01')
   const [to, setTo] = useState(today)
   const [entries, setEntries] = useState<Entry[]>([])
@@ -68,8 +84,14 @@ export default function BrandsInvestorUpdates() {
   useEffect(() => {
     let current = true
     setLoadError('')
+    setProductError('')
     setDraft('')
     if (from && to && from <= to) {
+      supabase.rpc('brands_investor_product_activity', { p_from: from, p_to: to }).then(({ data, error }) => {
+        if (!current) return
+        if (error) setProductError('Could not load investor products. Please refresh.')
+        else setActivity({ key: periodKey, products: data as ProductActivity[] })
+      })
       supabase.rpc('brands_recharge_report', { p_from: from, p_to: to }).then(({ data, error }) => {
         if (!current) return
         if (error) setLoadError(error.message)
@@ -79,6 +101,29 @@ export default function BrandsInvestorUpdates() {
     return () => { current = false }
   }, [from, to, periodKey])
   const livePeriod = live?.key === periodKey ? live : null
+
+  const products = activity?.key === periodKey ? activity.products : null
+  const selectedProducts = products?.filter(product => product.included) || []
+  const productSales = selectedProducts.filter(product => Number(product.units) !== 0)
+  const search = productSearch.trim().toLowerCase()
+  const visibleProducts = search ? (products || []).filter(product =>
+    (product.product_name + ' ' + product.sku).toLowerCase().includes(search)) : selectedProducts
+
+  async function changeProduct(product: ProductActivity) {
+    if (savingProduct) return
+    setSavingProduct(true)
+    setDraft('')
+    setProductError('')
+    try {
+      const { error } = await supabase.rpc('set_brands_report_product', {
+        p_product_id: product.product_id, p_included: !product.included,
+      })
+      if (error) throw error
+      setRefresh(value => value + 1)
+    } catch {
+      setProductError('Could not save the product selection. Refresh to check its current status.')
+    } finally { setSavingProduct(false) }
+  }
 
   const postedRefs = new Set(livePeriod?.refs.map(ref => ref.trim().toUpperCase()))
   const periodEntries = entries.filter(item => item.date >= from && item.date <= to && !postedRefs.has(item.reference.trim().toUpperCase()))
@@ -137,7 +182,7 @@ export default function BrandsInvestorUpdates() {
   }
 
   function generateDraft() {
-    if (!livePeriod || !validPeriod || (!periodEntries.length && !livePeriod.count) || pending.length) {
+    if (!products || savingProduct || !livePeriod || !validPeriod || (!periodEntries.length && !livePeriod.count && !productSales.length) || pending.length) {
       setMessage('Select a valid reporting period with transactions and resolve every record awaiting review.')
       return
     }
@@ -175,7 +220,11 @@ export default function BrandsInvestorUpdates() {
       `Valuation: ${showAmount(capital.valuation)}${capital.valuation ? ` (${capital.valuationDate}; ${capital.valuationBasis.trim()})` : ''}`,
       `Dividends: ${capital.dividends}`,
     ]
-    const lines = audience === 'shareholders' ? shareholderLines : prospectLines
+    const financialActivity = periodEntries.length > 0 || livePeriod.count > 0
+    const lines = financialActivity ? (audience === 'shareholders' ? shareholderLines : prospectLines)
+      : [audience === 'shareholders' ? shareholderLines[0] : prospectLines[0], `Reporting period: ${from} to ${to}`, 'Financial figures awaiting entry.']
+    if (productSales.length) lines.push('', 'Wholesale resales of selected products (before returns)',
+      ...productSales.map(product => `${product.product_name} — ${Number(product.units).toLocaleString()} units · ${tzs(Number(product.resale_value))}`))
     if (highlights.trim()) lines.push('', 'Trading highlights', highlights.trim())
     setDraft(['DRAFT FOR REVIEW', ...lines].join('\n'))
     setMessage('')
@@ -209,7 +258,7 @@ export default function BrandsInvestorUpdates() {
         <p role="status">{loadError || (livePeriod
           ? `${livePeriod.count} posted supplier recharges · ${tzs(livePeriod.amount)} included in operating expenses`
           : 'Loading posted supplier recharges…')}</p>
-        <button type="button" className="btn btn-sm" onClick={() => setRefresh(value => value + 1)}>Refresh posted expenses</button>
+        <button type="button" className="btn btn-sm" onClick={() => setRefresh(value => value + 1)}>Refresh report</button>
         <dl style={fieldGrid}>
           <div><dt>Brands revenue</dt><dd>{tzs(revenue)}</dd></div>
           <div><dt>Gross profit</dt><dd>{tzs(grossProfit)}</dd></div>
@@ -217,6 +266,27 @@ export default function BrandsInvestorUpdates() {
           <div><dt>Operating result</dt><dd>{tzs(operatingResult)}</dd></div>
           <div><dt>Records awaiting review</dt><dd>{pending.length}</dd></div>
         </dl>
+      </section>
+
+      <section className="card" style={sectionStyle}>
+        <h2>Investor products</h2>
+        <p>Choose the products tracked in investor updates and wholesale sales reports. Units sold count from the first qualifying purchase or goods receipt from Malkia Brands.</p>
+        <label style={fieldStyle}>Find a product<input type="search" className="form-input" value={productSearch}
+          placeholder="Search the catalogue by name or SKU" onChange={e => setProductSearch(e.target.value)} /></label>
+        {productError && <p role="alert">{productError}</p>}
+        {!products ? <p role="status">{productError ? 'Product figures unavailable.' : 'Loading investor products…'}</p> :
+          <div style={{ overflowX: 'auto' }}><table className="tbl">
+            <caption>Wholesale resales before returns. Brands revenue is recorded separately.</caption>
+            <thead><tr><th>Include</th><th>Product</th><th>First qualifying receipt</th><th>Units sold</th><th>Wholesale resale value</th></tr></thead>
+            <tbody>{visibleProducts.map(product => <tr key={product.product_id}>
+              <td><input type="checkbox" aria-label={`Include ${product.product_name}`} checked={product.included}
+                disabled={!can('inventory.edit') || savingProduct} onChange={() => changeProduct(product)} /></td>
+              <td>{product.product_name} · {product.sku}</td>
+              <td>{product.included ? product.receipt_date || 'Awaiting Brands stock' : '—'}</td>
+              <td>{product.included && product.receipt_date ? Number(product.units).toLocaleString() : '—'}</td>
+              <td>{product.included && product.receipt_date ? tzs(Number(product.resale_value)) : '—'}</td>
+            </tr>)}</tbody>
+          </table>{!visibleProducts.length && <p>{search ? 'No matching products.' : 'Search the catalogue to include a product.'}</p>}</div>}
       </section>
 
       <section className="card" style={sectionStyle}>
@@ -288,7 +358,7 @@ export default function BrandsInvestorUpdates() {
         <label style={{ ...fieldStyle, ...sectionStyle }}>{audience === 'prospects' ? 'Highlights cleared for prospects' : 'Shareholder highlights'}
           <textarea className="form-input" rows={3} value={highlights} onChange={e => setHighlights(e.target.value)} />
         </label>
-        <button type="button" className="btn btn-primary" style={sectionStyle} disabled={!livePeriod} onClick={generateDraft}>Generate draft</button>
+        <button type="button" className="btn btn-primary" style={sectionStyle} disabled={!livePeriod || !products || savingProduct || !!productError} onClick={generateDraft}>Generate draft</button>
         {message && <p role="alert">{message}</p>}
         {draft && <div style={sectionStyle}>
           <label style={fieldStyle}>Draft preview<textarea className="form-input" rows={12} value={draft} readOnly /></label>
