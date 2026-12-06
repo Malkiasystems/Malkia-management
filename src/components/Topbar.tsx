@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import type { Page } from '../lib/types'
-import { useAuth } from '../lib/useAuth'
+import { canAccessPage, useAuth } from '../lib/useAuth'
 import { supabase } from '../lib/supabase'
 import { matchPages } from '../lib/pageDirectory'
 import NotificationBell from './NotificationBell'
@@ -60,7 +60,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
 }
 
 export default function Topbar({ breadcrumb, onNav, onBack, canGoBack }: Props) {
-  const { user, signOut } = useAuth()
+  const { user, permissions, signOut } = useAuth()
   const [showPwd, setShowPwd] = useState(false)
   const [curPwd, setCurPwd] = useState('')
   const [newPwd, setNewPwd] = useState('')
@@ -106,7 +106,10 @@ export default function Topbar({ breadcrumb, onNav, onBack, canGoBack }: Props) 
   }
   const fmtLogin = (s: string): string => { const d = new Date(s); return isNaN(d.getTime()) ? s : d.toLocaleString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) }
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<SearchResult[]>([])
+  const [searchResults, setResults] = useState<SearchResult[]>([])
+  // Recent jumps can be left on a shared browser by a different user.
+  const results = searchResults.filter(result => result.type !== 'page' ||
+    canAccessPage(result.page ?? result.id, permissions, user?.is_super_admin))
   const [showResults, setShowResults] = useState(false)
   const [loading, setLoading] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState(0)
