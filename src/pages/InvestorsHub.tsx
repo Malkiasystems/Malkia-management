@@ -1,3 +1,4 @@
+import BrandsHubOverview from './BrandsHubOverview'
 import { insertJournalWithRetry } from '../lib/refs'
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
@@ -29,7 +30,7 @@ const Ic = ({ n, s = 14, c = 'currentColor' }: { n: string; s?: number; c?: stri
   return <svg {...p}><circle cx="12" cy="12" r="10"/></svg>
 }
 
-const TABS = ['Shareholders', 'Equity Journals', 'Investor Reports'] as const
+const TABS = ['Brands overview', 'Shareholders', 'Equity Journals', 'Investor Reports'] as const
 type Tab = typeof TABS[number]
 
 const EMPTY_SH = {
@@ -42,7 +43,9 @@ type EqAction = 'share_payment' | 'ip_contribution' | 'dividend' | 'drawing'
 
 export default function InvestorsHub({ openReports }: { openReports: () => void }) {
   const { isSuperAdmin } = useAuth()
-  const [tab, setTab] = useState<Tab>('Shareholders')
+  const [tab, setTab] = useState<Tab>('Brands overview')
+  const [revision, setRevision] = useState(0)
+  const [registerError, setRegisterError] = useState(false)
   const [toast, setToast] = useState('')
   const [toastType, setToastType] = useState<'success' | 'error'>('success')
 
@@ -72,12 +75,14 @@ export default function InvestorsHub({ openReports }: { openReports: () => void 
   const setShF = (k: string, v: string) => setShForm(f => ({ ...f, [k]: v }))
   const setEqF = (k: string, v: string) => setEqForm(f => ({ ...f, [k]: v }))
 
-  useEffect(() => { loadShareholders(); loadAccounts() }, [])
+  useEffect(() => { if (tab !== 'Brands overview') { loadShareholders(); loadAccounts() } }, [tab])
   useEffect(() => { if (tab === 'Equity Journals') loadEqJournals() }, [tab])
 
   const loadShareholders = async () => {
     setLoading(true)
-    const { data } = await supabase.from('shareholders').select('*').eq('is_active', true).order('name')
+    setRegisterError(false)
+    const { data, error } = await supabase.from('shareholders').select('*').eq('is_active', true).order('name')
+    if (error) setRegisterError(true)
     if (data) setShareholders(data as Shareholder[])
     setLoading(false)
   }
@@ -372,12 +377,12 @@ export default function InvestorsHub({ openReports }: { openReports: () => void 
           <div className="page-sub">Shareholders · Equity · Investor Reports</div>
         </div>
         <div className="page-actions">
-          <button className="btn btn-ghost btn-sm" onClick={loadShareholders} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic n="refresh" /> Refresh</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => tab === 'Brands overview' ? setRevision(n => n + 1) : loadShareholders()} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic n="refresh" /> Refresh</button>
         </div>
       </div>
 
       {/* Summary cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
+      {tab !== 'Brands overview' && !registerError && !loading && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
         {[
           { label: 'Total Share Capital', val: tzs(totalCapital), color: 'var(--text)' },
           { label: 'Total Paid Up', val: tzs(totalPaid), color: 'var(--green)' },
@@ -389,18 +394,19 @@ export default function InvestorsHub({ openReports }: { openReports: () => void 
             <div style={{ fontFamily: 'var(--mono)', fontSize: 18, fontWeight: 700, color: item.color }}>{item.val}</div>
           </div>
         ))}
-      </div>
+      </div>}
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: 4, background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: 4, marginBottom: 20, width: 'fit-content' }}>
         {TABS.map(t => (
           <button key={t} onClick={() => t === 'Investor Reports' ? openReports() : setTab(t)}
             style={{ padding: '8px 20px', fontSize: 12, fontWeight: 600, background: tab === t ? 'var(--accent)' : 'transparent', color: tab === t ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer', borderRadius: 'var(--r)', transition: 'all .15s' }}>
-            {t}
+            {t === 'Shareholders' ? 'Wellness shareholders' : t}
           </button>
         ))}
       </div>
 
+      {tab === 'Brands overview' && <BrandsHubOverview revision={revision} openReports={openReports} />}
       {/* ═══ TAB 1: SHAREHOLDERS ═══ */}
       {tab === 'Shareholders' && (
         <>
@@ -455,7 +461,7 @@ export default function InvestorsHub({ openReports }: { openReports: () => void 
 
           {loading ? (
             <div className="card" style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text3)' }}>Loading…</div>
-          ) : shareholders.length === 0 ? (
+          ) : registerError ? (<p className="card" role="alert">The Wellness shareholder register is unavailable.</p>) : shareholders.length === 0 ? (
             <div className="card" style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text3)' }}>No shareholders registered. Click + to add one.</div>
           ) : (
             <div className="card">
