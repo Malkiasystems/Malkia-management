@@ -10,6 +10,7 @@ import { printHtmlDocument } from '../../lib/printDocument'
 import type { Page } from '../../lib/types'
 import { CirclePage, Icon } from './circleUi'
 
+interface PregnancyFollowup { total: number; completed: number; missing: number; inactive: number }
 type Kind = 'mother' | 'expert' | 'test'
 type Stage = 'ttc' | 'pregnancy' | 'parenting'
 interface Member {
@@ -50,6 +51,7 @@ const SITE = 'https://www.malkia.co.tz/circle/swali/'
 export default function CircleMembers({ onNav }: { onNav?: (p: Page) => void }) {
   const [members, setMembers] = useState<Member[]>([])
   const [groups, setGroups] = useState<Group[]>([])
+  const [pregnancyFollowup, setPregnancyFollowup] = useState<PregnancyFollowup | 'unavailable' | null>(null)
   const [canExport, setCanExport] = useState(false)
   const [bought, setBought] = useState<Record<string, Bought>>({})
   const [buy, setBuy] = useState<'all' | 'yes' | 'no'>('all')
@@ -82,8 +84,13 @@ export default function CircleMembers({ onNav }: { onNav?: (p: Page) => void }) 
     if (error) { setError(error.message); setLoading(false); return }
     setMembers((data?.members || []) as Member[]); setGroups((data?.groups || []) as Group[]); setCanExport(!!data?.can_export)
     setLoading(false)
-    // Purchases load separately, so the list still shows if this part fails.
-    const b = await supabase.rpc('circle_members_purchases')
+    // Keep the member list available even if a separate summary cannot load.
+    const [b] = await Promise.all([
+      supabase.rpc('circle_members_purchases'),
+      supabase.rpc('circle_pregnancy_followup_counts').then(result => {
+        setPregnancyFollowup(result.error || !result.data ? 'unavailable' : result.data as PregnancyFollowup)
+      }),
+    ])
     if (b.error) setError(`The list loaded, but purchases could not be read: ${b.error.message}`)
     else setBought((b.data || {}) as Record<string, Bought>)
   }
@@ -343,6 +350,25 @@ export default function CircleMembers({ onNav }: { onNav?: (p: Page) => void }) 
 
       {notice && <div style={{ ...card, borderColor: '#A9D9B4', background: '#EAF8EE', color: '#1E6B34', fontSize: 13 }}>{notice}</div>}
       {error && <div style={{ ...card, borderColor: '#E3A5A5', background: '#FCEDED', color: '#8F1D1D', fontSize: 13 }}>{error}</div>}
+
+      <section style={card} aria-labelledby="pregnancy-followup-heading">
+        <h2 id="pregnancy-followup-heading" style={{ margin: 0, fontSize: 16, color: 'var(--text)' }}>Pregnancy timing follow-up</h2>
+        <div aria-live="polite">
+          {pregnancyFollowup === 'unavailable' ? <p style={muted}>Follow-up counts are unavailable.</p> : pregnancyFollowup ? <>
+            <p style={{ ...muted, margin: '4px 0 10px' }}>Original group of {pregnancyFollowup.total} members</p>
+            <dl style={{ display: 'flex', gap: '12px 32px', flexWrap: 'wrap', margin: 0 }}>
+              {[
+                { label: 'Added pregnancy timing', value: pregnancyFollowup.completed },
+                { label: 'Still missing pregnancy timing', value: pregnancyFollowup.missing },
+                ...(pregnancyFollowup.inactive ? [{ label: 'No longer eligible', value: pregnancyFollowup.inactive }] : []),
+              ].map(({ label, value }) => <div key={label}>
+                <dt style={muted}>{label}</dt>
+                <dd style={{ margin: 0, fontSize: 22, fontWeight: 800, color: 'var(--text)' }}>{value}</dd>
+              </div>)}
+            </dl>
+          </> : <p style={muted}>Loading follow-up counts…</p>}
+        </div>
+      </section>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10, marginBottom: 12 }}>
         {stat(<Icon name="users" size={19} />, 'mothers in Circle', stats.total, undefined, showing === 'all', () => showCard('all', () => {}))}
