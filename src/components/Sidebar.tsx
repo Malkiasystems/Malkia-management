@@ -394,7 +394,7 @@ export default function Sidebar({ current, onNav, stockMode }: SidebarProps) {
     { icon: 'reports',   label: 'Reports',   page: 'reports' as Page },
     { sep: true },
     // Investors only for companies that show them
-    ...(company.showInvestors ? [{ icon: 'investors', label: 'Investors', page: 'investors-hub' as Page }] : []),
+    ...(company.showInvestors ? [{ icon: 'investors', label: 'Investors Hub', page: 'investors-hub' as Page }] : []),
     { icon: 'services',  label: 'Services',  page: 'services' as Page },
     { icon: 'konnect',   label: 'Circle',    page: 'circle-home' as Page, hasSub: true },
     { icon: 'crm',       label: 'CRM',       page: 'crm-hub' as Page,    hasSub: true },

@@ -29,7 +29,7 @@ export const COMPANIES: Company[] = [
     color: '#85c2be',
     hideCRM: false,
     hideBundles: false,
-    showInvestors: false,
+    showInvestors: true,
   },
 ]
 

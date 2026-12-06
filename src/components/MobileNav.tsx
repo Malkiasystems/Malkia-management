@@ -80,6 +80,7 @@ const GROUPS: { title: string; items: { key: string; label: string; page: Page }
     { key: 'accounts', label: 'Accounts', page: 'chart-of-accounts' },
     { key: 'banks', label: 'Banks', page: 'banks' },
     { key: 'reports', label: 'Reports', page: 'reports' },
+    { key: 'reports', label: 'Investors Hub', page: 'investors-hub' },
   ]},
   { title: 'Partners', items: [
     { key: 'suppliers', label: 'Suppliers', page: 'suppliers' },

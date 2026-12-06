@@ -460,10 +460,6 @@ export const PAGE_PERMISSIONS: Record<string, string[]> = {
   'stock-transfer-register': ['reports.view', 'inventory.view'],
   'data-import': ['settings.edit'],
   'report-templates': ['settings.edit'],
-  'investors': ['reports.financials'],
-  'investors-hub': ['reports.financials'],
-  'investors-portfolio': ['reports.financials'],
-  'investors-reports': ['reports.financials'],
   'bundles': ['sales.view'],
   // HR routes require explicit grants, including for accounts with many other permissions.
   'hrm': ['hrm.view', 'hrm.view_own', 'hrm.view_all', 'hrm.manage', 'hrm.confidential'],
@@ -484,6 +480,7 @@ export const PAGE_PERMISSIONS: Record<string, string[]> = {
 }
 
 export function canAccessPage(page: string, permissions: string[], administrator = false): boolean {
+  if (page === 'investors' || page.startsWith('investors-')) return administrator === true
   const requiredPerms = PAGE_PERMISSIONS[page]
   if (page === 'hrm' || page.startsWith('hrm-') || page === 'attendance-checkin' || page === 'attendance-kiosk') {
     return requiredPerms?.some(p => permissions.includes(p)) ?? false
