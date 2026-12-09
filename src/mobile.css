@@ -144,8 +144,7 @@
   .voucher-header-actions > .voucher-desktop-post { display: none; }
   .voucher-header-actions:empty { display: none; }
   .voucher-header-actions:has(> .voucher-desktop-post:only-child) { display: none; }
-  .voucher-page .voucher-journal { display: block !important; line-height: 1.5; }
-  .voucher-page .voucher-journal > span { white-space: nowrap; }
+  .voucher-page .voucher-journal { display: none !important; }
   .voucher-bottom-actions { flex-wrap: wrap; }
   .voucher-bottom-actions > .btn { min-height: 44px; flex: 1 1 auto; justify-content: center; }
   .voucher-review { margin-bottom: 12px !important; }

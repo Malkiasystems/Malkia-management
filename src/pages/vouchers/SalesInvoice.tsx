@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useId, useMemo, useRef } from 'react'
 import { useSalespeople } from '../../lib/useSalespeople'
 import { salespersonCodeFor } from '../../lib/salespersonCode'
 import { invoiceFileName } from '../../lib/invoiceFileName'
@@ -98,7 +98,7 @@ function StepHeader({ title, helper }: { num?: number; title: string; helper?: s
         <div style={{ width: 3, height: 15, borderRadius: 2, background: 'var(--accent)', flexShrink: 0 }} />
         <div style={{ fontFamily: 'var(--display)', fontSize: 15, fontWeight: 700, color: 'var(--text)' }}>{title}</div>
       </div>
-      {helper && <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 3, marginLeft: 11 }}>{helper}</div>}
+      {helper && <div className="si-step-helper" style={{ fontSize: 11, color: 'var(--text3)', marginTop: 3, marginLeft: 11 }}>{helper}</div>}
     </div>
   )
 }
@@ -123,8 +123,9 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   const [products, setProducts] = useState<DBProduct[]>([])
   const [filterCat, setFilterCat] = useState('all')
   const { groups, catsByGroup } = useCategories()
-  const [custResults, setCustResults] = useState<DBCustomer[]>([])
-  const [allCustomers, setAllCustomers] = useState<DBCustomer[]>([])  // full cached list for instant browse
+  const [allCustomers, setAllCustomers] = useState<DBCustomer[] | null>(null)
+  const [customerSkipped, setCustomerSkipped] = useState(false)
+  const customerNoticeId = useId()
   // Cash/M-Pesa/Bank accounts for the optional "Payment received at issue"
   // block. Loaded once on mount; same source as Cash Receipt's deposit picker.
   const [cashAccounts, setCashAccounts] = useState<{ id: string; code: string; name: string }[]>([])
@@ -397,33 +398,29 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
     setForm(f => ({ ...f, ref }))
   }
 
-  // Filter the cached customer list by the search string. Matches against
-  // company, name, contact person, or customer number (case-insensitive).
-  // An empty query returns the full list, so focusing the input immediately
-  // shows everyone.
-  const searchCustomer = (val: string) => {
-    set('customer', val)
+  const customerQuery = form.customer.trim().toLowerCase()
+  const custResults = useMemo(() => (allCustomers ?? []).filter(customer =>
+    [customer.name, customer.company, customer.contact_person, customer.customer_number]
+      .some(value => (value || '').toLowerCase().includes(customerQuery))
+  ).slice(0, 50), [allCustomers, customerQuery])
+  const noCustomerMatch = !!customerQuery && allCustomers !== null && custResults.length === 0
+  const showCustomerNotice = !selectedCust && (noCustomerMatch || customerSkipped)
+  const customerCount = allCustomers?.length ?? 0
+
+  const markCustomerSkipped = () => {
+    if (!selectedCust) setCustomerSkipped(true)
+  }
+
+  const searchCustomer = (value: string) => {
+    set('customer', value)
     setSelectedCust(null)
-    const q = val.trim().toLowerCase()
-    if (!q) {
-      // Empty query: show everyone. Show up to 50 rows; user can scroll the
-      // dropdown. If they have more than 50 debtors, typing narrows it down.
-      setCustResults(allCustomers.slice(0, 50))
-      setShowDrop(allCustomers.length > 0)
-      return
-    }
-    const filtered = allCustomers.filter(c =>
-      (c.name || '').toLowerCase().includes(q) ||
-      (c.company || '').toLowerCase().includes(q) ||
-      (c.contact_person || '').toLowerCase().includes(q) ||
-      (c.customer_number || '').toLowerCase().includes(q)
-    ).slice(0, 50)
-    setCustResults(filtered)
-    setShowDrop(true)  // always open dropdown while searching, even if no matches (to show "no results" panel)
+    setCustomerSkipped(false)
+    setShowDrop(true)
   }
 
   const selectCust = (c: DBCustomer) => {
     setSelectedCust(c)
+    setCustomerSkipped(false)
     // Customer-locked salesperson: when the customer has an assigned
     // salesperson, it is hardcoded here AND enforced by a DB trigger — the
     // picker locks and the voucher cannot post with anyone else.
@@ -461,7 +458,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         }
       } catch { /* warning is best-effort */ }
     })()
-    setShowDrop(false); setCustResults([])
+    setShowDrop(false)
   }
 
   const updateLine = (i: number, field: keyof InvLine, val: string | number) => {
@@ -507,8 +504,12 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
     if (selectedCust?.assigned_salesperson_id && salespersonId !== selectedCust.assigned_salesperson_id) {
       setSalespersonId(selectedCust.assigned_salesperson_id); setSpLocked(true)
     }
+    if (!selectedCust) {
+      markCustomerSkipped()
+      showToast('Select a registered customer before posting', 'error')
+      return
+    }
     if (!salespersonIdFinal) { showToast('Select a salesperson before posting', 'error'); return }
-    if (!selectedCust) { showToast('Select a customer from the database first', 'error'); return }
     if (lines.every(l => !l.productId)) { showToast('Add at least one product', 'error'); return }
     if (subtotal <= 0) { showToast('Invoice total must be greater than zero', 'error'); return }
 
@@ -753,6 +754,16 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   const availableCredit = selectedCust && selectedCust.credit_limit > 0
     ? Math.max(0, selectedCust.credit_limit - (selectedCust.balance || 0)) : null
 
+  const salespersonSelect = (
+    <select aria-label="Salesperson" className="form-input" value={salespersonId} disabled={spLocked}
+      onChange={e => setSalespersonId(e.target.value)}
+      style={{ borderColor: salespersonId ? undefined : 'var(--red)' }}
+      title={spLocked ? 'This customer is locked to their assigned salesperson' : 'Required to post'}>
+      <option value="">— Required —</option>
+      {salespeople.map(s => <option key={s.id} value={s.id}>{spLabel(s)}</option>)}
+    </select>
+  )
+
   return (
     <>
     <VoucherPage className="sales-invoice-page" mobilePostInBody title="Sales Invoice" icon="" subtitle="Credit sale — creates open AR · Stock deducted · Customer ledger updated"
@@ -790,7 +801,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
             )}
           </div>
           {selectedCust && (
-            <button onClick={() => { setSelectedCust(null); set('customer', ''); set('wa', '') }}
+            <button onClick={() => { setSelectedCust(null); setCustomerSkipped(false); set('customer', ''); set('wa', '') }}
               style={{ fontSize: 11, color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>
               Change customer
             </button>
@@ -806,34 +817,17 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
 
         {!selectedCust ? (
           /* Customer search */
-          <div ref={dropRef} style={{ position: 'relative' }}>
-            {/* Requirement notice — explains why free-text won't work */}
-            <div className="si-customer-notice" style={{
-              display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10,
-              padding: '8px 12px', background: 'var(--accent-dim)',
-              border: '1px solid var(--accent)', borderRadius: 8,
-              fontSize: 12, color: 'var(--text2)',
-            }}>
-              <svg width="14" height="14" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
-              </svg>
-              <span>Sales invoices require a <strong>registered customer</strong>. Walk-ins and typed names are not accepted — use Cash Sale for walk-ins.</span>
-            </div>
-
+          <div ref={dropRef} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) markCustomerSkipped()
+          }} style={{ position: 'relative' }}>
             <div style={{ position: 'relative' }}>
               {/* Clickable person icon — opens the full debtor list on click.
                   Keeps focus from auto-opening so clicking near the input or
                   tabbing in doesn't trigger an unwanted dropdown. */}
               <button
                 type="button"
-                onClick={() => {
-                  if (showDrop) {
-                    // Already open — treat click as a close toggle
-                    setShowDrop(false)
-                  } else {
-                    searchCustomer(form.customer)  // shows all or current filter
-                  }
-                }}
+                onClick={() => setShowDrop(open => !open)}
+                aria-expanded={showDrop && custResults.length > 0}
                 title={showDrop ? 'Close list' : 'Browse all wholesale contacts'}
                 style={{
                   position: 'absolute', left: 6, top: '50%',
@@ -856,90 +850,74 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
               <input className="form-input" style={{ paddingLeft: 44, fontSize: 14, height: 48 }}
                 aria-label="Search customers by name, company, or customer number"
                 placeholder="Search customers"
+                aria-invalid={showCustomerNotice || undefined}
+                aria-describedby={showCustomerNotice ? customerNoticeId : undefined}
                 value={form.customer}
                 onChange={e => searchCustomer(e.target.value)}
               />
-            </div>
-            {showDrop && custResults.length > 0 && (
-              <div style={{
-                position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0,
-                background: 'var(--surface)', border: '1px solid var(--accent)',
-                borderRadius: 10, zIndex: 50, boxShadow: '0 12px 40px rgba(0,0,0,.4)',
-                overflow: 'hidden', maxHeight: 420, overflowY: 'auto'
-              }}>
-                {/* Dropdown header — tells the user what they're seeing */}
+              {showDrop && custResults.length > 0 && (
                 <div style={{
-                  padding: '8px 16px', background: 'var(--surface2)',
-                  borderBottom: '1px solid var(--border)',
-                  fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)',
-                  textTransform: 'uppercase', letterSpacing: 0.5,
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  position: 'sticky', top: 0, zIndex: 1,
+                  position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0,
+                  background: 'var(--surface)', border: '1px solid var(--accent)',
+                  borderRadius: 10, zIndex: 50, boxShadow: '0 12px 40px rgba(0,0,0,.4)',
+                  overflow: 'hidden', maxHeight: 420, overflowY: 'auto'
                 }}>
-                  <span>
-                    {form.customer.trim().length > 0
-                      ? `${custResults.length} match${custResults.length === 1 ? '' : 'es'}`
-                      : `All wholesale contacts${allCustomers.length > 50 ? ` (showing 50 of ${allCustomers.length})` : ` (${allCustomers.length})`}`}
-                  </span>
-                  <span style={{ textTransform: 'none', letterSpacing: 0, color: 'var(--text3)' }}>
-                    {form.customer.trim().length === 0 && allCustomers.length > 50 && 'Type to filter…'}
-                  </span>
-                </div>
-                {custResults.map((c, i) => (
-                  <div key={i} onClick={() => selectCust(c)}
-                    style={{ padding: '12px 16px', cursor: 'pointer', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-                    onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = 'var(--surface2)'}
-                    onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = 'transparent'}>
-                    <div>
-                      <div style={{ fontWeight: 700, fontSize: 14 }}>{c.company || c.name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>
-                        {c.contact_person && `Attn: ${c.contact_person} · `}{c.customer_number} · {c.payment_terms || 'COD'}
-                        {c.whatsapp && ` · ${c.whatsapp}`}
-                      </div>
-                    </div>
-                    <div style={{ textAlign: 'right', flexShrink: 0, marginLeft: 16 }}>
-                      {(c.balance || 0) > 0 && (
-                        <div style={{ fontFamily: 'var(--mono)', fontSize: 12, fontWeight: 700, color: 'var(--red)' }}>
-                          AR: {(c.balance || 0).toLocaleString()}
-                        </div>
-                      )}
-                      <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 1 }}>
-                        {c.credit_limit > 0 ? `Limit: ${c.credit_limit.toLocaleString()}` : 'Unlimited credit'}
-                      </div>
-                    </div>
+                  {/* Dropdown header — tells the user what they're seeing */}
+                  <div style={{
+                    padding: '8px 16px', background: 'var(--surface2)',
+                    borderBottom: '1px solid var(--border)',
+                    fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)',
+                    textTransform: 'uppercase', letterSpacing: 0.5,
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                    position: 'sticky', top: 0, zIndex: 1,
+                  }}>
+                    <span>
+                      {form.customer.trim().length > 0
+                        ? `${custResults.length} match${custResults.length === 1 ? '' : 'es'}`
+                        : `All wholesale contacts${customerCount > 50 ? ` (showing 50 of ${customerCount})` : ` (${customerCount})`}`}
+                    </span>
+                    <span style={{ textTransform: 'none', letterSpacing: 0, color: 'var(--text3)' }}>
+                      {form.customer.trim().length === 0 && customerCount > 50 && 'Type to filter…'}
+                    </span>
                   </div>
-                ))}
-              </div>
-            )}
-            {/* No-results hint — only show if the user has actually typed something */}
-            {showDrop && custResults.length === 0 && form.customer.trim().length > 0 && (
-              <div style={{
-                position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0,
-                background: 'var(--surface)', border: '1px solid var(--border)',
-                borderRadius: 10, zIndex: 50, boxShadow: '0 12px 40px rgba(0,0,0,.4)',
-                padding: '16px 18px',
-              }}>
-                <div style={{ fontSize: 13, color: 'var(--text2)', marginBottom: 8 }}>
-                  No customer matches <strong>"{form.customer}"</strong>
+                  {custResults.map(c => (
+                    <button key={c.id} type="button" onClick={() => selectCust(c)}
+                      style={{ width: '100%', color: 'inherit', textAlign: 'left', background: 'transparent', padding: '12px 16px', cursor: 'pointer', border: 0, borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                      onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = 'var(--surface2)'}
+                      onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = 'transparent'}>
+                      <span>
+                        <span style={{ display: 'block', fontWeight: 700, fontSize: 14 }}>{c.company || c.name}</span>
+                        <span style={{ display: 'block', fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>
+                          {c.contact_person && `Attn: ${c.contact_person} · `}{c.customer_number} · {c.payment_terms || 'COD'}
+                          {c.whatsapp && ` · ${c.whatsapp}`}
+                        </span>
+                      </span>
+                      <span style={{ display: 'block', textAlign: 'right', flexShrink: 0, marginLeft: 16 }}>
+                        {(c.balance || 0) > 0 && (
+                          <span style={{ display: 'block', fontFamily: 'var(--mono)', fontSize: 12, fontWeight: 700, color: 'var(--red)' }}>
+                            AR: {(c.balance || 0).toLocaleString()}
+                          </span>
+                        )}
+                        <span style={{ display: 'block', fontSize: 10, color: 'var(--text3)', marginTop: 1 }}>
+                          {c.credit_limit > 0 ? `Limit: ${c.credit_limit.toLocaleString()}` : 'Unlimited credit'}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--text3)', marginBottom: 12 }}>
-                  This customer is not registered in your wholesale contacts. {canManageCustomers
-                    ? 'You must register them first before posting an invoice.'
-                    : 'A manager must register them before you can invoice them.'}
+              )}
+            </div>
+            {showCustomerNotice && (
+              <div className="si-customer-notice">
+                <div id={customerNoticeId} role="status">
+                  {noCustomerMatch && <strong>No customer matches “{form.customer.trim()}”. </strong>}
+                  Choose a registered customer from the list. For walk-ins, use Cash Sale.
                 </div>
-                {canManageCustomers ? (
-                  <button
-                    onClick={() => onNav('customers')}
-                    className="btn btn-primary btn-sm"
-                    style={{ background: 'var(--accent)' }}
-                  >
-                    + Register New Customer
+                {noCustomerMatch && (canManageCustomers ? (
+                  <button type="button" onClick={() => onNav('customers')} className="btn btn-ghost btn-sm">
+                    Register new customer
                   </button>
-                ) : (
-                  <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>
-                    Ask a manager (super admin) to add this customer.
-                  </div>
-                )}
+                ) : <div>Ask a manager to register this customer.</div>)}
               </div>
             )}
           </div>
@@ -992,7 +970,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
       </div>
 
       {/* ═══ STEP 1: INVOICE LINES ══════════════════════════════════════════ */}
-      <div className="card" style={{ marginBottom: 14 }}>
+      <div className="card si-products" style={{ marginBottom: 14 }}
+        onFocusCapture={markCustomerSkipped} onClickCapture={markCustomerSkipped}>
         <StepHeader num={1} title="Add Products" helper={
           lines.filter(l => l.productId).length === 0
             ? 'Search a product below, click to add. You can add as many as you need.'
@@ -1238,10 +1217,10 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
       </div>
 
         </div>{/* /left build pane */}
-        <div style={{ minWidth: 0 }}>
+        <div style={{ minWidth: 0 }} onFocusCapture={markCustomerSkipped} onClickCapture={markCustomerSkipped}>
 
       {/* ═══ STEP 2: TERMS & EXTRAS ═════════════════════════════════════════ */}
-      <div className="card" style={{ marginBottom: 14 }}>
+      <div className="card si-desktop-terms" style={{ marginBottom: 14 }}>
         <StepHeader title="Invoice Terms" />
 
         {/* Essentials — the only fields most invoices ever need */}
@@ -1297,13 +1276,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
               </div>
               <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px' }}>
                 <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>Salesperson</div>
-                <select className="form-input" value={salespersonId} disabled={spLocked}
-                  onChange={e => setSalespersonId(e.target.value)}
-                  style={{ borderColor: salespersonId ? undefined : 'var(--red)' }}
-                  title={spLocked ? 'This customer is locked to their assigned salesperson' : 'Required to post'}>
-                  <option value="">— Required —</option>
-                  {salespeople.map(s => <option key={s.id} value={s.id}>{spLabel(s)}</option>)}
-                </select>
+                {salespersonSelect}
                 {spLocked && <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 3 }}>Locked to this customer's assigned salesperson</div>}
               </div>
             </div>
@@ -1522,6 +1495,13 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
       {/* ═══ STEP 4: REVIEW & POST ══════════════════════════════════════════ */}
       <div className="card si-review voucher-review">
         <StepHeader num={4} title="Review & Post" helper="Check totals, then post to create the invoice, update AR, and deduct stock" />
+
+        {selectedCust && !spLocked && (
+          <label className="si-mobile-salesperson">
+            <span>Salesperson</span>
+            {salespersonSelect}
+          </label>
+        )}
 
         {/* Totals — right-aligned block */}
         <div style={{ maxWidth: 420, marginLeft: 'auto' }}>
