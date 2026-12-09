@@ -1,3 +1,6 @@
+import { useIsMobile } from '../lib/useIsMobile'
+import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
+import MobileDisclosure from '../components/MobileDisclosure'
 import { useState, useEffect, useMemo, useCallback, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import { BRANDS_RECHARGE_TAG, MATERNITY_VOUCHER_FILTER } from '../lib/brandsExpense'
@@ -91,6 +94,7 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
     ? ['cash_payment', 'petty_cash']
     : ['cash_payment', 'petty_cash', 'bank_transfer', 'contra', 'cash_receipt']
 
+  const isMobile = useIsMobile()
   const [tab, setTab] = useState<Tab>(() => consumeExpenseRegisterTab() || 'transactions')
   // Same-page tab switches from the sidebar (Budget / Recurring) arrive as an
   // event, because navigating to the page you're already on doesn't remount.
@@ -450,87 +454,8 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
 
   const expenseAccountsOnly = accounts.filter(a => ['expense', 'cogs'].includes(a.type))
 
-  return (
-    <div className="page">
-      {/* HEADER */}
-      <div className="page-header">
-        <div>
-          <div className="page-title">{
-            mode !== 'expense' ? 'Payment Register'
-            : tab === 'budget' ? 'Expense Budget'
-            : tab === 'vendors' ? 'Expense Vendors'
-            : tab === 'recurring' ? 'Recurring Expenses'
-            : 'Expense Register'
-          }</div>
-          <div className="page-sub">
-            {mode !== 'expense'
-              ? 'All cash and bank movements · budgets · vendors · recurring · '
-              : tab === 'budget' ? 'Plan and track spending against actuals, by category · '
-              : tab === 'vendors' ? 'Who you pay and how much · '
-              : tab === 'recurring' ? 'Rent, subscriptions and standing costs · '
-              : 'Malkia Maternity payments and petty cash · '}
-            <span className="sync-dot"></span> Live
-          </div>
-        </div>
-        {tab === 'transactions' && (
-          <div className="page-actions">
-            <input type="date" className="form-input" style={{ width: 140, padding: '6px 10px', fontSize: 12 }} value={fromDate} onChange={e => setFromDate(e.target.value)} />
-            <span style={{ color: 'var(--text3)', fontSize: 12 }}>to</span>
-            <input type="date" className="form-input" style={{ width: 140, padding: '6px 10px', fontSize: 12 }} value={toDate} onChange={e => setToDate(e.target.value)} />
-            {mode === 'expense' && onNav && (
-              // The register IS the Expenses hub (Joe, 28 Sep): the New
-              // Expense chooser page is merged in here as two direct entry
-              // buttons, same split and colours the chooser used.
-              <>
-                <button className="btn btn-sm" onClick={() => onNav('petty-cash')}
-                  style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(255,211,42,.14)', border: '1px solid rgba(230,184,0,.5)', color: '#b38f00' }}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-                  ＋ Petty Cash
-                </button>
-                <button className="btn btn-sm" onClick={() => onNav('cash-payment')}
-                  style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(255,71,87,.12)', border: '1px solid rgba(255,71,87,.5)', color: '#ff4757' }}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-8 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
-                  ＋ Payment
-                </button>
-              </>
-            )}
-            <button className="btn btn-ghost btn-sm" onClick={() => loadPayments()} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic n="refresh" /> Refresh</button>
-            <button className="btn btn-primary btn-sm" onClick={() => loadPayments()}>Load</button>
-            {tab === 'transactions' && <button className="btn btn-ghost btn-sm" onClick={exportCSV} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic n="csv" /> CSV</button>}
-            {tab === 'transactions' && <button className="btn btn-ghost btn-sm" onClick={exportExcel} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic n="csv" /> Excel</button>}
-            {tab === 'transactions' && <button className="btn btn-ghost btn-sm" onClick={exportPDF} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic n="csv" /> PDF</button>}
-          </div>
-        )}
-      </div>
-
-      {/* Pending-approval banner */}
-      {pendingCount > 0 && (
-        <div style={{ background: 'rgba(255,211,42,.1)', border: '1px solid rgba(255,211,42,.3)', borderRadius: 'var(--r)', padding: '10px 14px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
-          <svg width="18" height="18" fill="none" stroke="var(--yellow)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-          <div style={{ flex: 1, fontSize: 13 }}>
-            <span style={{ fontWeight: 600 }}>{pendingCount} expense voucher{pendingCount > 1 ? 's' : ''} pending approval</span>
-            <span style={{ color: 'var(--text3)', marginLeft: 8, fontSize: 12 }}>Review in the Approvals page</span>
-          </div>
-        </div>
-      )}
-
-      {/* TAB BAR */}
-      <div style={{ display: 'flex', gap: 0, borderBottom: '1px solid var(--border)', marginBottom: 20, overflowX: 'auto' }}>
-        {TABS.map(t => (
-          <button key={t.key} onClick={() => setTab(t.key)} style={{
-            padding: '10px 18px', background: 'none', border: 'none', cursor: 'pointer',
-            borderBottom: tab === t.key ? '2px solid var(--accent)' : '2px solid transparent',
-            color: tab === t.key ? 'var(--accent)' : 'var(--text3)',
-            fontWeight: tab === t.key ? 600 : 400, fontSize: 13, whiteSpace: 'nowrap',
-          }}>{t.label}</button>
-        ))}
-      </div>
-
-      {/* ═══════════════════════════════════════════════════
-          TAB 1: TRANSACTIONS
-         ═══════════════════════════════════════════════════ */}
-      {tab === 'transactions' && (
-        <>
+  const overview = (
+    <>
           <div className="grid" style={{ gridTemplateColumns: mode === 'expense' ? 'repeat(3, 1fr)' : 'repeat(5, 1fr)', gap: 14, marginBottom: 20 }}>
             <div className="stat-card red"><div className="stat-label">Cash Out</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(cashOut)}</div><div className="stat-change">Cash + petty cash</div></div>
             <div className="stat-card red"><div className="stat-label">Bank Out</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(bankOut)}</div><div className="stat-change">{mode === 'expense' ? 'Bank payments' : 'Bank payments + transfers'}</div></div>
@@ -583,9 +508,99 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
               </div>
             </div>
           )}
+    </>
+  )
+
+  return (
+    <div className="page compact-list-page">
+      {/* HEADER */}
+      <div className="page-header compact-list-heading">
+        <div>
+          <div className="page-title">{
+            mode !== 'expense' ? 'Payment Register'
+            : tab === 'budget' ? 'Expense Budget'
+            : tab === 'vendors' ? 'Expense Vendors'
+            : tab === 'recurring' ? 'Recurring Expenses'
+            : 'Expense Register'
+          }</div>
+          <div className="page-sub">
+            {mode !== 'expense'
+              ? 'All cash and bank movements · budgets · vendors · recurring · '
+              : tab === 'budget' ? 'Plan and track spending against actuals, by category · '
+              : tab === 'vendors' ? 'Who you pay and how much · '
+              : tab === 'recurring' ? 'Rent, subscriptions and standing costs · '
+              : 'Malkia Maternity payments and petty cash · '}
+            <span className="sync-dot"></span> Live
+          </div>
+        </div>
+        {tab === 'transactions' && (
+          <div className="page-actions compact-list-heading-options">
+            <MobileDisclosure label="Options">
+              <div className="compact-list-control-group">
+                <input type="date" aria-label="Start date" className="form-input" style={{ width: 140, padding: '6px 10px', fontSize: 12 }} value={fromDate} onChange={e => setFromDate(e.target.value)} />
+                <span style={{ color: 'var(--text3)', fontSize: 12 }}>to</span>
+                <input type="date" aria-label="End date" className="form-input" style={{ width: 140, padding: '6px 10px', fontSize: 12 }} value={toDate} onChange={e => setToDate(e.target.value)} />
+                {mode === 'expense' && onNav && (
+                  // The register IS the Expenses hub (Joe, 28 Sep): the New
+                  // Expense chooser page is merged in here as two direct entry
+                  // buttons, same split and colours the chooser used.
+                  <>
+                    <button className="btn btn-sm" onClick={() => onNav('petty-cash')}
+                      style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(255,211,42,.14)', border: '1px solid rgba(230,184,0,.5)', color: '#b38f00' }}>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                      ＋ Petty Cash
+                    </button>
+                    <button className="btn btn-sm" onClick={() => onNav('cash-payment')}
+                      style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(255,71,87,.12)', border: '1px solid rgba(255,71,87,.5)', color: '#ff4757' }}>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-8 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
+                      ＋ Payment
+                    </button>
+                  </>
+                )}
+                <button className="btn btn-ghost btn-sm" onClick={() => loadPayments()} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic n="refresh" /> Refresh</button>
+                <button className="btn btn-primary btn-sm" onClick={() => loadPayments()}>Load</button>
+                {tab === 'transactions' && <button className="btn btn-ghost btn-sm" onClick={exportCSV} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic n="csv" /> CSV</button>}
+                {tab === 'transactions' && <button className="btn btn-ghost btn-sm" onClick={exportExcel} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic n="csv" /> Excel</button>}
+                {tab === 'transactions' && <button className="btn btn-ghost btn-sm" onClick={exportPDF} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Ic n="csv" /> PDF</button>}
+              </div>
+              {isMobile && overview}
+            </MobileDisclosure>
+          </div>
+        )}
+      </div>
+
+      {/* Pending-approval banner */}
+      {pendingCount > 0 && (
+        <div style={{ background: 'rgba(255,211,42,.1)', border: '1px solid rgba(255,211,42,.3)', borderRadius: 'var(--r)', padding: '10px 14px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
+          <svg width="18" height="18" fill="none" stroke="var(--yellow)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <div style={{ flex: 1, fontSize: 13 }}>
+            <span style={{ fontWeight: 600 }}>{pendingCount} expense voucher{pendingCount > 1 ? 's' : ''} pending approval</span>
+            <span style={{ color: 'var(--text3)', marginLeft: 8, fontSize: 12 }}>Review in the Approvals page</span>
+          </div>
+        </div>
+      )}
+
+      {/* TAB BAR */}
+      <div className="compact-list-tabs" style={{ display: 'flex', gap: 0, borderBottom: '1px solid var(--border)', marginBottom: 20, overflowX: 'auto' }}>
+        {TABS.map(t => (
+          <button key={t.key} onClick={() => setTab(t.key)} style={{
+            padding: '10px 18px', background: 'none', border: 'none', cursor: 'pointer',
+            borderBottom: tab === t.key ? '2px solid var(--accent)' : '2px solid transparent',
+            color: tab === t.key ? 'var(--accent)' : 'var(--text3)',
+            fontWeight: tab === t.key ? 600 : 400, fontSize: 13, whiteSpace: 'nowrap',
+          }}>{t.label}</button>
+        ))}
+      </div>
+
+      {/* ═══════════════════════════════════════════════════
+          TAB 1: TRANSACTIONS
+         ═══════════════════════════════════════════════════ */}
+      {tab === 'transactions' && (
+        <>
+          {!isMobile && overview}
 
           {/* Type filter pills */}
-          <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+          <div className="compact-list-tabs" style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
             {(mode === 'expense'
               ? [
                   { key: 'all' as TypeFilter, label: 'All Expenses' },
@@ -614,9 +629,9 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
           {loading ? (
             <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text3)' }}>Loading…</div>
           ) : (
-            <div className="card">
+            <div className="card compact-list-results">
               <div className="table-wrap">
-                <table>
+                <CompactRecordTable columns={['Date', 'Reference', 'Type', 'Vendor or payee', 'Expense category', 'Payment method', 'Posted by', 'Amount (TZS)', 'Status']}>
                   <thead><tr>
                     <th>Date</th><th>Ref</th><th>Type</th><th>Vendor/Payee</th>
                     <th>Expense Category</th><th>Method</th><th>Posted By</th>
@@ -625,13 +640,13 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
                   <tbody>
                     {filtered.length === 0 ? (
                       <tr><td colSpan={9} style={{ textAlign: 'center', padding: '30px 0', color: 'var(--text3)' }}>No {mode === 'expense' ? 'expense' : 'payment'} records for this period.</td></tr>
-                    ) : filtered.map((r, i) => {
+                    ) : filtered.map(r => {
                       const cat = r.journal_id ? categoryMap[r.journal_id] : null
                       const clickable = onEdit && ['cash_payment', 'petty_cash', 'bank_transfer'].includes(r.type)
                       const editPage: Page = r.type === 'cash_payment' ? 'cash-payment' : r.type === 'petty_cash' ? 'petty-cash' : 'bank-transfer'
                       return (
-                        <tr key={i}
-                          onClick={clickable ? () => onEdit!(editPage, r.id) : undefined}
+                        <CompactRecordRow key={r.id} title={r.suppliers?.name || r.ref} subtitle={r.suppliers?.name ? `${r.ref} · ${r.posting_date}` : r.posting_date}
+                          openLabel="Edit voucher" onOpen={clickable ? () => onEdit!(editPage, r.id) : undefined}
                           style={{ cursor: clickable ? 'pointer' : 'default' }}
                           onMouseEnter={e => { if (clickable) e.currentTarget.style.background = 'var(--surface2)' }}
                           onMouseLeave={e => { e.currentTarget.style.background = '' }}>
@@ -651,7 +666,7 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
                           <td style={{ fontSize: 11, color: 'var(--text3)' }}>{r.posted_by || '—'}</td>
                           <td className="td-right td-mono" style={{ fontSize: 12, fontWeight: 600, color: r.type === 'cash_receipt' ? 'var(--green)' : 'var(--red)' }}>{(r.total_amount || 0).toLocaleString()}</td>
                           <td><span className={`pill ${r.status === 'posted' ? 'pill-green' : r.status === 'pending_approval' ? 'pill-yellow' : 'pill-gray'}`} style={{ fontSize: 9 }}>{r.status}</span></td>
-                        </tr>
+                        </CompactRecordRow>
                       )
                     })}
                   </tbody>
@@ -686,7 +701,7 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
                       <td></td>
                     </tr>
                   </tfoot>
-                </table>
+                </CompactRecordTable>
               </div>
             </div>
           )}

@@ -1,3 +1,5 @@
+import { useIsMobile } from '../lib/useIsMobile'
+import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
 import MobileDisclosure from '../components/MobileDisclosure'
 import { useState, useEffect } from 'react'
 import { fmtDualQty } from '../lib/uom'
@@ -126,6 +128,7 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
       showToast(`Sync failed: ${e?.message || e}`, 'error')
     }
   }
+  const isMobile = useIsMobile()
   const [products, setProducts] = useState<DBProduct[]>([])
   const [locations, setLocations] = useState<StockLocation[]>([])
   const [search, setSearch] = useState('')
@@ -709,16 +712,44 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
     )
   }
 
-  // ── LIST VIEW ───────────────────────────────────────────────────────────
-  return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <div className="page-title">Inventory</div>
-          <div className="page-sub">{products.length} products · {locations.length} locations · <span className="sync-dot"></span> Live{totalInTransit > 0 && (<span style={{ color: 'var(--blue, #3d8bff)', fontWeight: 700 }}> · ⇄ {totalInTransit} in transit ({inTransitCount} transfer{inTransitCount === 1 ? '' : 's'})</span>)}</div>
-        </div>
-        <div className="page-actions">
-          <MobileDisclosure label="More actions" className="mobile-actions-disclosure">
+  const overview = (
+    <>
+      {/* SHORTCUTS */}
+      {onNav && (
+        <>
+          <div className="shortcut-bar">
+            {[
+              { icon: 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-8 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', label: 'Cash Sale', page: 'cash-sale' as Page },
+              { icon: 'M1 3h15v13H1zM16 8h7v13H8v-5', label: 'GRN', page: 'grn' as Page },
+              { icon: 'M18 20V10M12 20V4M6 20v-6', label: 'Stock Valuation', page: 'stock-valuation' as Page },
+              { icon: 'M7 16V4 M3 8l4-4 4 4 M17 8v12 M21 16l-4 4-4-4', label: 'Pending Transfers', page: 'stock-transfer-approvals' as Page },
+              { icon: 'M1 3h13v13H1z M14 8h4l3 3v5h-7 M5.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', label: 'Dispatch', page: 'dispatch' as Page },
+              { icon: 'M12 3v18M3 12h18 M5 8l3 4-3 4 M19 8l-3 4 3 4', label: 'Stock Adjustment', page: 'stock-adjustment' as Page },
+              { icon: 'M2 20h20 M5 20V9l7-6 7 6v11 M10 20v-6h4v6', label: 'Import Order', page: 'import-order' as Page },
+            ].map((s, i) => (
+              <button key={i} className="shortcut-btn" onClick={() => onNav(s.page)}>
+                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}><path d={s.icon}/></svg>
+                {s.label}
+                <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Stats */}
+      <div className="grid g4 compact-list-overview" style={{ marginBottom: 20 }}>
+        <div className="stat-card blue"><div className="stat-label">Total Products</div><div className="stat-value">{products.length}</div><div className="stat-change up">Active SKUs</div></div>
+        <div className="stat-card green"><div className="stat-label">Stock Value</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(totalValue)}</div><div className="stat-change up">At cost</div></div>
+        <div className="stat-card yellow"><div className="stat-label">Low / Critical</div><div className="stat-value">{lowStock}</div><div className="stat-change down">Reorder soon</div></div>
+        <div className="stat-card red"><div className="stat-label">Out of Stock</div><div className="stat-value">{products.filter(p => p.qty_on_hand === 0).length}</div><div className="stat-change down">Action needed</div></div>
+      </div>
+
+    </>
+  )
+
+  const actions = (
+          <div className="compact-list-control-group">
             <button className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={loadProducts}><Ic n="refresh" /> Refresh</button>
             <button
               className="btn btn-ghost btn-sm"
@@ -749,85 +780,73 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
             >
               <Ic n="sheet" /> Count Sheet
             </button>
-          </MobileDisclosure>
-          <button className="btn btn-primary btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={openAdd}><Ic n="plus" s={13} /> Add Product</button>
+          </div>
+  )
+
+  // ── LIST VIEW ───────────────────────────────────────────────────────────
+  return (
+    <div className="page compact-list-page">
+      <div className="page-header compact-list-heading">
+        <div>
+          <div className="page-title">Inventory</div>
+          <div className="page-sub">{products.length} products · {locations.length} locations · <span className="sync-dot"></span> Live{totalInTransit > 0 && (<span style={{ color: 'var(--blue, #3d8bff)', fontWeight: 700 }}> · ⇄ {totalInTransit} in transit ({inTransitCount} transfer{inTransitCount === 1 ? '' : 's'})</span>)}</div>
+        </div>
+        <div className="page-actions">
+          {!isMobile && actions}
+          <button className="btn btn-primary btn-sm compact-list-add" onClick={openAdd} aria-label="Add product"><Ic n="plus" s={13} /> Add<span className="desktop-add-label"> Product</span></button>
         </div>
       </div>
 
-      {/* SHORTCUTS */}
-      {onNav && (
-        <MobileDisclosure label="Shortcuts">
-          <div className="shortcut-bar">
-            {[
-              { icon: 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-8 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', label: 'Cash Sale', page: 'cash-sale' as Page },
-              { icon: 'M1 3h15v13H1zM16 8h7v13H8v-5', label: 'GRN', page: 'grn' as Page },
-              { icon: 'M18 20V10M12 20V4M6 20v-6', label: 'Stock Valuation', page: 'stock-valuation' as Page },
-              { icon: 'M7 16V4 M3 8l4-4 4 4 M17 8v12 M21 16l-4 4-4-4', label: 'Pending Transfers', page: 'stock-transfer-approvals' as Page },
-              { icon: 'M1 3h13v13H1z M14 8h4l3 3v5h-7 M5.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', label: 'Dispatch', page: 'dispatch' as Page },
-              { icon: 'M12 3v18M3 12h18 M5 8l3 4-3 4 M19 8l-3 4 3 4', label: 'Stock Adjustment', page: 'stock-adjustment' as Page },
-              { icon: 'M2 20h20 M5 20V9l7-6 7 6v11 M10 20v-6h4v6', label: 'Import Order', page: 'import-order' as Page },
-            ].map((s, i) => (
-              <button key={i} className="shortcut-btn" onClick={() => onNav(s.page)}>
-                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}><path d={s.icon}/></svg>
-                {s.label}
-                <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-              </button>
-            ))}
-          </div>
-        </MobileDisclosure>
-      )}
-
-      {/* Stats */}
-      <div className="grid g4" style={{ marginBottom: 20 }}>
-        <div className="stat-card blue"><div className="stat-label">Total Products</div><div className="stat-value">{products.length}</div><div className="stat-change up">Active SKUs</div></div>
-        <div className="stat-card green"><div className="stat-label">Stock Value</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(totalValue)}</div><div className="stat-change up">At cost</div></div>
-        <div className="stat-card yellow"><div className="stat-label">Low / Critical</div><div className="stat-value">{lowStock}</div><div className="stat-change down">Reorder soon</div></div>
-        <div className="stat-card red"><div className="stat-label">Out of Stock</div><div className="stat-value">{products.filter(p => p.qty_on_hand === 0).length}</div><div className="stat-change down">Action needed</div></div>
-      </div>
+      {!isMobile && overview}
 
       {/* Filters */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ position: 'relative', flex: 1, minWidth: 180, maxWidth: 260 }}>
-          <input className="form-input" style={{ width: '100%', padding: '7px 10px 7px 30px', fontSize: 12 }} placeholder="Search SKU or name…" value={search} onChange={e => setSearch(e.target.value)} />
+      <div className="compact-list-toolbar" style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="compact-list-search" style={{ position: 'relative', flex: 1, minWidth: 180, maxWidth: 260 }}>
+          <input className="form-input" style={{ width: '100%', padding: '7px 10px 7px 30px', fontSize: 12 }} aria-label="Search inventory" placeholder="Search SKU or name…" value={search} onChange={e => setSearch(e.target.value)} />
           <span style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)' }}><Ic n="filter" s={12} c="var(--text3)" /></span>
         </div>
-        <CategoryFilter value={filterCat} onChange={setFilterCat} style={{ width: 180 }} />
-        <select className="form-input" style={{ fontSize: 12, padding: '7px 10px', width: filterLoc !== 'all' ? 200 : 140 }} value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
-          <option value="all">{filterLoc === 'all' ? 'All Status' : `All at ${filterLoc}`}</option>
-          <option value="ok">{filterLoc === 'all' ? 'In Stock' : `In Stock at ${filterLoc}`}</option>
-          <option value="low">{filterLoc === 'all' ? 'Low Stock' : `Low at ${filterLoc}`}</option>
-          <option value="out">{filterLoc === 'all' ? 'Out of Stock' : `Out at ${filterLoc}`}</option>
-        </select>
-        <select className="form-input" style={{ fontSize: 12, padding: '7px 10px', width: 150 }} value={filterLoc} onChange={e => setFilterLoc(e.target.value)}>
-          <option value="all">All Locations</option>
-          {locations.map(l => <option key={l.id} value={l.code}>{l.code} — {l.name}</option>)}
-        </select>
-        <select className="form-input" style={{ fontSize: 12, padding: '7px 10px', width: 130 }} value={sortBy} onChange={e => setSortBy(e.target.value as any)}>
-          <option value="name">Sort: Name</option>
-          <option value="qty">Sort: Qty</option>
-          <option value="value">Sort: Value</option>
-          <option value="margin">Sort: Margin</option>
-        </select>
-        <div style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--text3)', marginLeft: 'auto' }}>
-          {filtered.length} of {products.length} shown
-          {filterLoc !== 'all' && (
-            <div style={{ fontSize: 9, marginTop: 2, color: 'var(--text3)' }}>
-              At {filterLoc} only · global qty may differ
+        <MobileDisclosure label="Options" className="compact-list-options">
+          <div className="compact-list-control-group">
+            <CategoryFilter value={filterCat} onChange={setFilterCat} style={{ width: 180 }} />
+            <select className="form-input" style={{ fontSize: 12, padding: '7px 10px', width: filterLoc !== 'all' ? 200 : 140 }} value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
+              <option value="all">{filterLoc === 'all' ? 'All Status' : `All at ${filterLoc}`}</option>
+              <option value="ok">{filterLoc === 'all' ? 'In Stock' : `In Stock at ${filterLoc}`}</option>
+              <option value="low">{filterLoc === 'all' ? 'Low Stock' : `Low at ${filterLoc}`}</option>
+              <option value="out">{filterLoc === 'all' ? 'Out of Stock' : `Out at ${filterLoc}`}</option>
+            </select>
+            <select className="form-input" style={{ fontSize: 12, padding: '7px 10px', width: 150 }} value={filterLoc} onChange={e => setFilterLoc(e.target.value)}>
+              <option value="all">All Locations</option>
+              {locations.map(l => <option key={l.id} value={l.code}>{l.code} — {l.name}</option>)}
+            </select>
+            <select className="form-input" style={{ fontSize: 12, padding: '7px 10px', width: 130 }} value={sortBy} onChange={e => setSortBy(e.target.value as any)}>
+              <option value="name">Sort: Name</option>
+              <option value="qty">Sort: Qty</option>
+              <option value="value">Sort: Value</option>
+              <option value="margin">Sort: Margin</option>
+            </select>
+            <div style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--text3)', marginLeft: 'auto' }}>
+              {filtered.length} of {products.length} shown
+              {filterLoc !== 'all' && (
+                <div style={{ fontSize: 9, marginTop: 2, color: 'var(--text3)' }}>
+                  At {filterLoc} only · global qty may differ
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </div>
+          {isMobile && <>{actions}{overview}</>}
+        </MobileDisclosure>
       </div>
 
       {/* Product table */}
-      <div className="card">
-        <div style={{ fontSize: 11, color: 'var(--text3)', marginBottom: 10, fontFamily: 'var(--mono)' }}>
+      <div className="card compact-list-results">
+        <div className="compact-list-desktop-only" style={{ fontSize: 11, color: 'var(--text3)', marginBottom: 10, fontFamily: 'var(--mono)' }}>
           Click row → stock movements · Edit button → edit product
         </div>
         {loading ? (
           <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text3)' }}>Loading products…</div>
         ) : (
           <div className="table-wrap">
-            <table>
+            <CompactRecordTable columns={['SKU', 'Product', 'Category', 'Unit', 'Quantity', 'Reorder point', 'Cost', 'Price', 'Margin', 'Value', 'Stock level', null]}>
               <thead>
                 <tr>
                   <th>SKU</th><th>Product Name</th><th>Category</th><th>Unit</th>
@@ -838,7 +857,7 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((p, i) => {
+                {filtered.map(p => {
                   const effectiveQty = getEffectiveQty(p.id, p.qty_on_hand)
                   const locSum = getLocationSum(p.id)
                   const hasLocations = Object.keys(productLocations[p.id] || {}).length > 0
@@ -852,8 +871,7 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
                   const pct = Math.min(100, Math.round((effectiveQty / (p.reorder_point * 2)) * 100))
                   const margin = p.selling_price > 0 ? Math.round(((p.selling_price - p.cost_price) / p.selling_price) * 100) : 0
                   return (
-                    <tr key={i} style={{ cursor: 'pointer' }}
-                      onClick={() => openLedger(p)}
+                    <CompactRecordRow key={p.id} title={p.name} subtitle={p.sku} openLabel="Stock movements" onOpen={() => openLedger(p)} style={{ cursor: 'pointer' }}
                       onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface2)')}
                       onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
                       <td className="td-mono td-amber">{p.sku}</td>
@@ -921,11 +939,11 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
                           </button>
                         </div>
                       </td>
-                    </tr>
+                    </CompactRecordRow>
                   )
                 })}
               </tbody>
-            </table>
+            </CompactRecordTable>
           </div>
         )}
       </div>

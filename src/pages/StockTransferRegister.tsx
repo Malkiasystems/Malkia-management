@@ -1,3 +1,6 @@
+import { useIsMobile } from '../lib/useIsMobile'
+import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
+import MobileDisclosure from '../components/MobileDisclosure'
 import { useState, useEffect, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
 import { tzs, localIso } from '../lib/utils'
@@ -39,6 +42,7 @@ export default function StockTransferRegister() {
   const { user } = useAuth()
   // Stock-workspace users are money-blind: hide all cost/value figures here too.
   const hideMoney = user?.workspace_role === 'stock'
+  const isMobile = useIsMobile()
   const [records, setRecords] = useState<TransferRecord[]>([])
   const [loading, setLoading] = useState(true)
   // Which transfer's line items are expanded, and a per-ref cache of lines.
@@ -201,38 +205,7 @@ export default function StockTransferRegister() {
     a.click()
   }
 
-  return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <div className="page-title">Stock Transfer Register</div>
-          <div className="page-sub">All stock movements between locations · <span className="sync-dot"></span> Live</div>
-        </div>
-        <div className="page-actions">
-          <div style={{ display:'flex',alignItems:'center',gap:6,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'5px 10px' }}>
-            <input type="date" className="form-input" style={{ fontSize:11,padding:'3px 4px',border:'none',background:'transparent',width:120 }} value={fromDate} onChange={e => setFromDate(e.target.value)} />
-            <span style={{ fontSize:11,color:'var(--text3)' }}>to</span>
-            <input type="date" className="form-input" style={{ fontSize:11,padding:'3px 4px',border:'none',background:'transparent',width:120 }} value={toDate} onChange={e => setToDate(e.target.value)} />
-            <button className="btn btn-primary btn-sm" onClick={() => load()}>Load</button>
-          </div>
-          {[
-            { label: 'Today', f: localIso(new Date()), t: localIso(new Date()) },
-            { label: 'This Week', f: localIso(new Date(Date.now()-6*86400000)), t: localIso(new Date()) },
-            { label: 'This Month', f: localIso(new Date(new Date().getFullYear(),new Date().getMonth(),1)), t: localIso(new Date()) },
-          ].map(p => (
-            <button key={p.label} className="btn btn-ghost btn-sm" onClick={() => { setFromDate(p.f); setToDate(p.t); load(p.f, p.t) }}>{p.label}</button>
-          ))}
-          <select className="form-input" style={{ fontSize:12,padding:'6px 10px' }} value={locFilter} onChange={e => setLocFilter(e.target.value)}>
-            <option value="all">All Locations</option>
-            {locations.map(l => <option key={l.code} value={l.code}>{l.code} — {l.name}</option>)}
-          </select>
-          <CategoryFilter value={filterCat} onChange={setFilterCat} style={{ fontSize:12, padding:'6px 10px' }} />
-          <button className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={() => load()}><Ic n="refresh" /> Refresh</button>
-          <button className="btn btn-primary btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={exportCSV}><Ic n="csv" /> CSV</button>
-        </div>
-      </div>
-
-      {/* Stats */}
+  const overview = (
       <div className="grid g4" style={{ marginBottom:20 }}>
         <div className="stat-card blue">
           <div className="stat-label">Total Transfers</div>
@@ -255,14 +228,54 @@ export default function StockTransferRegister() {
           <div className="stat-value">{uniqueTos.length}</div>
         </div>
       </div>
+  )
+
+  return (
+    <div className="page compact-list-page">
+      <div className="page-header compact-list-heading">
+        <div>
+          <div className="page-title">Stock Transfer Register</div>
+          <div className="page-sub">All stock movements between locations · <span className="sync-dot"></span> Live</div>
+        </div>
+        <div className="page-actions compact-list-heading-options">
+          <MobileDisclosure label="Options">
+            <div className="compact-list-control-group">
+              <div className="compact-list-date-range" style={{ display:'flex',alignItems:'center',gap:6,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'5px 10px' }}>
+                <input type="date" aria-label="Start date" className="form-input" style={{ fontSize:11,padding:'3px 4px',border:'none',background:'transparent',width:120 }} value={fromDate} onChange={e => setFromDate(e.target.value)} />
+                <span style={{ fontSize:11,color:'var(--text3)' }}>to</span>
+                <input type="date" aria-label="End date" className="form-input" style={{ fontSize:11,padding:'3px 4px',border:'none',background:'transparent',width:120 }} value={toDate} onChange={e => setToDate(e.target.value)} />
+                <button className="btn btn-primary btn-sm" onClick={() => load()}>Load</button>
+              </div>
+              {[
+                { label: 'Today', f: localIso(new Date()), t: localIso(new Date()) },
+                { label: 'This Week', f: localIso(new Date(Date.now()-6*86400000)), t: localIso(new Date()) },
+                { label: 'This Month', f: localIso(new Date(new Date().getFullYear(),new Date().getMonth(),1)), t: localIso(new Date()) },
+              ].map(p => (
+                <button key={p.label} className="btn btn-ghost btn-sm" onClick={() => { setFromDate(p.f); setToDate(p.t); load(p.f, p.t) }}>{p.label}</button>
+              ))}
+              <select className="form-input" style={{ fontSize:12,padding:'6px 10px' }} value={locFilter} onChange={e => setLocFilter(e.target.value)}>
+                <option value="all">All Locations</option>
+                {locations.map(l => <option key={l.code} value={l.code}>{l.code} — {l.name}</option>)}
+              </select>
+              <CategoryFilter value={filterCat} onChange={setFilterCat} style={{ fontSize:12, padding:'6px 10px' }} />
+              <button className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={() => load()}><Ic n="refresh" /> Refresh</button>
+              <button className="btn btn-primary btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={exportCSV}><Ic n="csv" /> CSV</button>
+            </div>
+            {isMobile && overview}
+          </MobileDisclosure>
+        </div>
+      </div>
+
+      {/* Stats */}
+          {!isMobile && overview}
 
       {loading ? <div style={{ textAlign:'center',padding:'40px 0',color:'var(--text3)' }}>Loading…</div> : (
-        <div className="card">
+        <div className="card compact-list-results">
           {filtered.length === 0 ? (
             <div style={{ textAlign:'center',padding:'40px 0',color:'var(--text3)' }}>No stock transfers found for this period.</div>
           ) : (
             <div className="table-wrap">
-              <table>
+              <CompactRecordTable columns={['', 'Date', 'Reference', 'From', '', 'To', 'Description', ...(hideMoney ? [] : ['Value at cost']), 'Posted by', 'Status', null]}>
                 <thead>
                   <tr>
                     <th style={{ width:28 }}></th>
@@ -285,7 +298,12 @@ export default function StockTransferRegister() {
                     const colCount = hideMoney ? 10 : 11
                     return (
                       <Fragment key={r.ref || i}>
-                        <tr onClick={() => toggleExpand(r.ref)} style={{ cursor:'pointer' }}>
+                        <CompactRecordRow title={r.ref} subtitle={r.posting_date} style={{ cursor: 'pointer' }}
+                          onClick={() => toggleExpand(r.ref)}
+                          onDisclosureChange={open => {
+                            setExpanded(open ? r.ref : null)
+                            if (open) loadLines(r.ref)
+                          }}>
                           <td style={{ textAlign:'center',color:'var(--text3)',fontSize:12 }}>{isOpen ? '▾' : '▸'}</td>
                           <td className="td-mono" style={{ fontSize:11,color:'var(--text3)' }}>{r.posting_date}</td>
                           <td className="td-mono td-amber" style={{ fontSize:11,fontWeight:700 }}>{r.ref}</td>
@@ -325,9 +343,9 @@ export default function StockTransferRegister() {
                           <td className="td-right" onClick={e => e.stopPropagation()}>
                             <button className="btn btn-ghost btn-sm" style={{ fontSize:11 }} onClick={() => printRow(r)}>PDF</button>
                           </td>
-                        </tr>
+                        </CompactRecordRow>
                         {isOpen && (
-                          <tr>
+                          <tr className="compact-transfer-items">
                             <td colSpan={colCount} style={{ background:'var(--surface2)', padding:'0 14px 14px' }}>
                               {lines === undefined || lines === 'loading' ? (
                                 <div style={{ padding:'12px 0',color:'var(--text3)',fontSize:12 }}>Loading items…</div>
@@ -338,7 +356,7 @@ export default function StockTransferRegister() {
                                   <div style={{ fontSize:10,fontWeight:700,color:'var(--text3)',marginBottom:8,textTransform:'uppercase',letterSpacing:'.5px' }}>
                                     Items transferred · {r.from_location.split(' — ')[0]} → {r.to_location.split(' — ')[0]}
                                   </div>
-                                  <table style={{ width:'100%' }}>
+                                  <div className="compact-transfer-item-wrap"><table className="compact-transfer-item-table" style={{ width:'100%' }}>
                                     <thead>
                                       <tr>
                                         <th style={{ width:110 }}>SKU</th>
@@ -357,7 +375,7 @@ export default function StockTransferRegister() {
                                         </tr>
                                       ))}
                                     </tbody>
-                                  </table>
+                                  </table></div>
                                   <div style={{ marginTop:10 }}>
                                     <button className="btn btn-primary btn-sm" onClick={() => printRow(r)}>Print Transfer Note</button>
                                   </div>
@@ -387,7 +405,7 @@ export default function StockTransferRegister() {
                     )}
                   </tr>
                 </tfoot>
-              </table>
+              </CompactRecordTable>
             </div>
           )}
         </div>

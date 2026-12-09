@@ -1,3 +1,6 @@
+import { useIsMobile } from '../lib/useIsMobile'
+import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
+import MobileDisclosure from '../components/MobileDisclosure'
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { tzs, localIso } from '../lib/utils'
@@ -74,6 +77,7 @@ const Ic = ({ n, s = 14, c = 'currentColor' }: { n: string; s?: number; c?: stri
 }
 
 export default function ChartOfAccounts() {
+  const isMobile = useIsMobile()
   const [accounts, setAccounts] = useState<Account[]>([])
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
@@ -547,30 +551,42 @@ export default function ChartOfAccounts() {
   }
 
   // ── COA LIST VIEW ───────────────────────────
-  return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <div className="page-title">Chart of Accounts</div>
-          <div className="page-sub">Live balances · {accounts.length} accounts · Click any account to open ledger · <span className="sync-dot"></span></div>
-        </div>
-        <div className="page-actions">
-          <div style={{ position: 'relative' }}>
+  const searchField = (
+          <div className="compact-list-search" style={{ position: 'relative' }}>
             <span style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}>
               <Ic n="search" s={13} c="var(--text3)" />
             </span>
             <input className="form-input" style={{ width: 200, padding: '6px 10px 6px 30px', fontSize: 12 }} placeholder="Search accounts…" value={search} onChange={e => setSearch(e.target.value)} />
           </div>
-          <button className="btn btn-ghost btn-sm" style={{ display: 'flex', alignItems: 'center', gap: 6 }} onClick={loadAccounts}>
+  )
+
+  return (
+    <div className="page compact-list-page">
+      <div className="page-header compact-list-heading">
+        <div>
+          <div className="page-title">Chart of Accounts</div>
+          <div className="page-sub">Live balances · {accounts.length} accounts · Click any account to open ledger · <span className="sync-dot"></span></div>
+        </div>
+        <div className="page-actions">
+          {!isMobile && searchField}
+          <button className="btn btn-ghost btn-sm compact-list-desktop-only" onClick={loadAccounts}>
             <Ic n="refresh" /> Refresh
           </button>
-          <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: 6 }} onClick={openNewAccount}>
-            <Ic n="plus" /> New Account
+          <button className="btn btn-primary btn-sm compact-list-add" aria-label="New account" onClick={openNewAccount}>
+            <Ic n="plus" /> New<span className="desktop-add-label"> Account</span>
           </button>
         </div>
       </div>
 
-      <div className="tabs">
+      {isMobile && (
+        <div className="compact-list-toolbar">
+          {searchField}
+          <MobileDisclosure label="Options" className="compact-list-options">
+            <button className="btn btn-ghost" onClick={loadAccounts}><Ic n="refresh" /> Refresh</button>
+          </MobileDisclosure>
+        </div>
+      )}
+      <div className="tabs compact-list-tabs">
         {['all', 'asset', 'liability', 'equity', 'revenue', 'cogs', 'expense', 'other'].map(t => (
           <button key={t} className={`tab ${filter === t ? 'active' : ''}`} onClick={() => setFilter(t)}>
             {t.charAt(0).toUpperCase() + t.slice(1)}
@@ -582,7 +598,7 @@ export default function ChartOfAccounts() {
         <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text3)' }}>Loading accounts…</div>
       ) : (
         <div className="table-wrap">
-          <table>
+          <CompactRecordTable columns={['Code', 'Account', 'Type', 'Category', 'Balance (TZS)', 'Status']}>
             <thead>
               <tr>
                 <th>Code</th><th>Account Name</th><th>Type</th><th>Category</th>
@@ -590,8 +606,8 @@ export default function ChartOfAccounts() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((a, i) => (
-                <tr key={i} style={{ cursor: 'pointer' }} onClick={() => openLedger(a)}
+              {filtered.map(a => (
+                <CompactRecordRow key={a.id} title={a.name} subtitle={a.code} openLabel="Ledger" onOpen={() => openLedger(a)} style={{ cursor: 'pointer' }}
                   onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface2)')}
                   onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
                   <td className="td-mono td-amber">{a.code}</td>
@@ -605,13 +621,13 @@ export default function ChartOfAccounts() {
                   </td>
                   <td><span className={`pill ${a.is_active ? 'pill-green' : 'pill-gray'}`}>{a.is_active ? 'Active' : 'Inactive'}</span></td>
                   <td style={{ color: 'var(--text3)' }}><Ic n="ledger" s={13} c="var(--text3)" /></td>
-                </tr>
+                </CompactRecordRow>
               ))}
             </tbody>
-          </table>
+          </CompactRecordTable>
         </div>
       )}
-      <div style={{ marginTop: 12, fontSize: 11, color: 'var(--text3)', fontFamily: 'var(--mono)' }}>
+      <div className="compact-list-desktop-only" style={{ marginTop: 12, fontSize: 11, color: 'var(--text3)', fontFamily: 'var(--mono)' }}>
         Click any account row to open its full transaction ledger
       </div>
 

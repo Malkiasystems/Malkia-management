@@ -1,3 +1,6 @@
+import { useIsMobile } from '../lib/useIsMobile'
+import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
+import MobileDisclosure from '../components/MobileDisclosure'
 // ─── Sales Invoices List ──────────────────────────────────────────────────
 // Dedicated list of all posted sales invoices. Unlike Sales Day Book (which
 // mixes cash sales + invoices), this is invoice-only with AR-aware columns:
@@ -52,6 +55,7 @@ interface InvoiceRow {
 type StatusFilter = 'all' | 'paid' | 'partial' | 'open' | 'overdue'
 
 export default function SalesInvoicesList({ onNav: _onNav }: Props) {
+  const isMobile = useIsMobile()
   const [invoices, setInvoices] = useState<InvoiceRow[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -365,17 +369,9 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
     return c
   }, [invoices])
 
-  return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <div className="page-title">Sales Invoices</div>
-          <div className="page-sub">All posted credit invoices · View, reprint, track payments</div>
-        </div>
-      </div>
-
-      {/* KPI Strip */}
-      <div style={{
+  // KPI Strip
+  const overview = (
+      <div className="compact-list-overview" style={{
         display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
         gap: 12, marginBottom: 20,
       }}>
@@ -386,27 +382,43 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
         <KPI label="Overdue"           value={`TZS ${totals.overdue.toLocaleString()}`} color={totals.overdue > 0 ? 'var(--red)' : 'var(--text3)'} />
       </div>
 
+  )
+
+  return (
+    <div className="page compact-list-page">
+      <div className="page-header compact-list-heading">
+        <div>
+          <div className="page-title">Sales Invoices</div>
+          <div className="page-sub">All posted credit invoices · View, reprint, track payments</div>
+        </div>
+      </div>
+
+      {!isMobile && overview}
+
       {/* Filter bar */}
-      <div className="card" style={{ marginBottom: 16 }}>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 260px', minWidth: 240 }}>
+      <div className="card compact-list-toolbar-card" style={{ marginBottom: 16 }}>
+        <div className="compact-list-toolbar" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="compact-list-search" style={{ flex: '1 1 260px', minWidth: 240 }}>
             <input
               className="form-input"
-              placeholder="Search ref, customer, DEB number…"
+              aria-label="Search invoices" placeholder={isMobile ? "Search invoices" : "Search ref, customer, DEB number…"}
               value={search}
               onChange={e => setSearch(e.target.value)}
             />
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <MobileDisclosure label="Options" className="compact-list-options">
+          <div className="compact-list-date-range" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <label style={{ fontSize: 11, color: 'var(--text3)' }}>From</label>
-            <input type="date" className="form-input" style={{ fontSize: 12, width: 140 }} value={fromDate} onChange={e => setFromDate(e.target.value)} />
+            <input type="date" aria-label="Start date" className="form-input" style={{ fontSize: 12, width: 140 }} value={fromDate} onChange={e => setFromDate(e.target.value)} />
             <label style={{ fontSize: 11, color: 'var(--text3)' }}>To</label>
-            <input type="date" className="form-input" style={{ fontSize: 12, width: 140 }} value={toDate} onChange={e => setToDate(e.target.value)} />
+            <input type="date" aria-label="End date" className="form-input" style={{ fontSize: 12, width: 140 }} value={toDate} onChange={e => setToDate(e.target.value)} />
           </div>
+            {isMobile && overview}
+          </MobileDisclosure>
         </div>
 
         {/* Status filter pills */}
-        <div style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
+        <div className="compact-list-tabs" style={{ display: 'flex', gap: 6, marginTop: 12, flexWrap: 'wrap' }}>
           {([
             { key: 'all',      label: 'All',      color: 'var(--text2)' },
             { key: 'paid',     label: 'Paid',     color: 'var(--green)' },
@@ -416,7 +428,7 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
           ] as const).map(s => (
             <button
               key={s.key}
-              onClick={() => setStatusFilter(s.key)}
+              aria-pressed={statusFilter === s.key} onClick={() => setStatusFilter(s.key)}
               style={{
                 padding: '5px 12px', fontSize: 11, fontWeight: 600,
                 background: statusFilter === s.key ? `${s.color}22` : 'var(--surface2)',
@@ -435,9 +447,9 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
       </div>
 
       {/* Table */}
-      <div className="card" style={{ padding: 0 }}>
+      <div className="card compact-list-results" style={{ padding: 0 }}>
         <div className="table-wrap" style={{ maxHeight: '60vh' }}>
-          <table>
+          <CompactRecordTable columns={['Date', 'Invoice number', 'Customer', 'Due', 'Status', 'Total (TZS)', 'Paid (TZS)', 'Balance (TZS)']}>
             <thead style={{ position: 'sticky', top: 0, background: 'var(--surface)', zIndex: 2 }}>
               <tr>
                 <th style={{ width: 90 }}>Date</th>
@@ -460,9 +472,9 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
                   No invoices match your filters. Try widening the date range or clearing the search.
                 </td></tr>
               )}
-              {!loading && filtered.map((inv, i) => (
-                <tr key={i}
-                  onClick={() => openPreview(inv.id)}
+              {!loading && filtered.map(inv => (
+                <CompactRecordRow key={inv.id} title={inv.customers?.company || inv.customers?.name || inv.ref}
+                  subtitle={`${inv.ref} · ${inv.posting_date}`} openLabel="View invoice" onOpen={() => openPreview(inv.id)}
                   style={{ cursor: 'pointer' }}
                   onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface2)')}
                   onMouseLeave={e => (e.currentTarget.style.background = '')}
@@ -504,10 +516,10 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
                       </button>
                     </div>
                   </td>
-                </tr>
+                </CompactRecordRow>
               ))}
             </tbody>
-          </table>
+          </CompactRecordTable>
         </div>
       </div>
 

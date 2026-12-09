@@ -1,3 +1,6 @@
+import { useIsMobile } from '../lib/useIsMobile'
+import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
+import MobileDisclosure from '../components/MobileDisclosure'
 // ─── Proformas List ──────────────────────────────────────────────────────
 // Browse every proforma ever saved, search, filter, and act on them.
 //
@@ -76,6 +79,7 @@ const STATUS_COLOR: Record<string, { bg: string; fg: string; label: string }> = 
 // ─── Component ──────────────────────────────────────────────────────────
 
 export default function ProformasList({ onNav, onEdit }: Props) {
+  const isMobile = useIsMobile()
   const [rows, setRows] = useState<ProformaRow[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -397,29 +401,9 @@ export default function ProformasList({ onNav, onEdit }: Props) {
 
   // ─── Render ─────────────────────────────────────────────────────────────
 
-  return (
-    <div className="page">
-      {/* Header */}
-      <div className="page-header">
-        <div>
-          <div className="page-title">Proforma Invoices</div>
-          <div className="page-sub">
-            {stats.total} total · {stats.active} active · {stats.converted} converted · {stats.conversionRate.toFixed(0)}% conversion rate
-          </div>
-        </div>
-        <div className="page-actions">
-          <button className="btn btn-primary" onClick={() => onNav('proforma')}
-            style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-              <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-            </svg>
-            New Proforma
-          </button>
-        </div>
-      </div>
-
-      {/* Stats strip */}
-      <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
+  // Stats strip
+  const overview = (
+      <div className="mobile-metric-grid compact-list-overview" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
         {[
           { label: 'Active Value', val: `TZS ${stats.activeValue.toLocaleString()}`, color: '#22c55e', hint: `${stats.active} open` },
           { label: 'Converted Value', val: `TZS ${stats.convertedValue.toLocaleString()}`, color: '#3b82f6', hint: `${stats.converted} closed-won` },
@@ -434,21 +418,52 @@ export default function ProformasList({ onNav, onEdit }: Props) {
         ))}
       </div>
 
+  )
+
+  return (
+    <div className="page compact-list-page">
+      {/* Header */}
+      <div className="page-header compact-list-heading">
+        <div>
+          <div className="page-title">Proforma Invoices</div>
+          <div className="page-sub">
+            {stats.total} total · {stats.active} active · {stats.converted} converted · {stats.conversionRate.toFixed(0)}% conversion rate
+          </div>
+        </div>
+        <div className="page-actions">
+          <button className="btn btn-primary compact-list-add" aria-label="New proforma" onClick={() => onNav('proforma')}
+            style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+              <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+            New<span className="desktop-add-label"> Proforma</span>
+          </button>
+        </div>
+      </div>
+
+      {!isMobile && overview}
+
       {/* Toolbar */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
-        <input className="form-input" placeholder="Search ref, customer, company, notes…"
+      <div className="compact-list-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+        <input className="form-input compact-list-search" aria-label="Search proformas" placeholder={isMobile ? "Search proformas" : "Search ref, customer, company, notes…"}
           value={search} onChange={e => setSearch(e.target.value)}
           style={{ width: 280, fontSize: 12 }} />
 
-        <div style={{ width: 1, height: 22, background: 'var(--border)', margin: '0 4px' }} />
+        <MobileDisclosure label="Options" className="compact-list-options">
+          <div className="compact-list-date-group">
+        <div className="compact-list-desktop-only" style={{ width: 1, height: 22, background: 'var(--border)', margin: '0 4px' }} />
         <span style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Date:</span>
-        <input type="date" className="form-input" value={fromDate} onChange={e => setFromDate(e.target.value)} style={{ width: 140, fontSize: 12 }} />
+        <input type="date" className="form-input" aria-label="Start date" value={fromDate} onChange={e => setFromDate(e.target.value)} style={{ width: 140, fontSize: 12 }} />
         <span style={{ color: 'var(--text3)', fontSize: 11 }}>to</span>
-        <input type="date" className="form-input" value={toDate} onChange={e => setToDate(e.target.value)} style={{ width: 140, fontSize: 12 }} />
+        <input type="date" className="form-input" aria-label="End date" value={toDate} onChange={e => setToDate(e.target.value)} style={{ width: 140, fontSize: 12 }} />
 
-        <div style={{ width: 1, height: 22, background: 'var(--border)', margin: '0 4px' }} />
+          </div>
+          {isMobile && overview}
+        </MobileDisclosure>
+        <div className="compact-list-desktop-only" style={{ width: 1, height: 22, background: 'var(--border)', margin: '0 4px' }} />
+        <div className="compact-list-tab-group">
         {(['all', 'active', 'expired', 'converted', 'lost'] as const).map(s => (
-          <button key={s} onClick={() => setStatusFilter(s)}
+          <button key={s} aria-pressed={statusFilter === s} onClick={() => setStatusFilter(s)}
             style={{
               padding: '5px 12px', fontSize: 11, fontWeight: 600,
               border: `1px solid ${statusFilter === s ? 'var(--accent)' : 'var(--border)'}`,
@@ -459,6 +474,7 @@ export default function ProformasList({ onNav, onEdit }: Props) {
             {s}
           </button>
         ))}
+        </div>
       </div>
 
       {/* Table */}
@@ -470,7 +486,7 @@ export default function ProformasList({ onNav, onEdit }: Props) {
             No proformas found. <button onClick={() => onNav('proforma')} style={{ color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>Create one</button>
           </div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+          <CompactRecordTable columns={['Date', 'Reference', 'Customer', 'Valid until', 'Status', 'Total (TZS)', null]} style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
             <thead>
               <tr style={{ background: 'var(--surface2)' }}>
                 {['Date', 'Ref', 'Customer', 'Valid Until', 'Status', 'Total', 'Actions'].map((h, i) => (
@@ -492,7 +508,8 @@ export default function ProformasList({ onNav, onEdit }: Props) {
                 const isMenuOpen = actionRowId === row.id
 
                 return (
-                  <tr key={row.id} style={{ borderTop: '1px solid var(--border)' }}>
+                  <CompactRecordRow key={row.id} title={row.customers?.company || row.customers?.name || row.ref}
+                    subtitle={`${row.ref} · ${row.posting_date}`} style={{ borderTop: '1px solid var(--border)' }}>
                     <td style={{ padding: '10px 12px', fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--text3)', whiteSpace: 'nowrap' }}>{row.posting_date}</td>
                     <td style={{ padding: '10px 12px', fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--accent)', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}
                       onClick={() => openPreview(row)}>
@@ -523,18 +540,18 @@ export default function ProformasList({ onNav, onEdit }: Props) {
                       {row.total_amount.toLocaleString()}
                     </td>
                     <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap', position: 'relative' }}>
+                      <div onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setActionRowId(null) }}>
                       {/* Quick actions: Preview inline, rest behind a menu */}
                       <button onClick={() => openPreview(row)}
                         style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 10px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', marginRight: 4 }}>
                         Preview
                       </button>
-                      <button onClick={() => setActionRowId(isMenuOpen ? null : row.id)}
-                        onBlur={() => setTimeout(() => setActionRowId(null), 150)}
+                      <button aria-label="More actions" aria-expanded={isMenuOpen} onClick={() => setActionRowId(isMenuOpen ? null : row.id)}
                         style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 8px', cursor: 'pointer', fontSize: 14, color: 'var(--text3)', lineHeight: 1 }}>
                         ⋯
                       </button>
                       {isMenuOpen && (
-                        <div style={{
+                        <div className="compact-record-menu" style={{
                           position: 'absolute', right: 10, top: 36,
                           background: 'var(--surface)', border: '1px solid var(--border)',
                           borderRadius: 8, minWidth: 200, zIndex: 40,
@@ -558,12 +575,13 @@ export default function ProformasList({ onNav, onEdit }: Props) {
                           )}
                         </div>
                       )}
+                      </div>
                     </td>
-                  </tr>
+                  </CompactRecordRow>
                 )
               })}
             </tbody>
-          </table>
+          </CompactRecordTable>
         )}
       </div>
 
@@ -640,9 +658,9 @@ function ActionItem({ label, onClick, disabled, highlight, danger }: {
 }) {
   const color = disabled ? 'var(--text3)' : danger ? '#ef4444' : highlight ? 'var(--accent)' : 'var(--text)'
   return (
-    <div onMouseDown={e => e.preventDefault()}
-      onClick={() => { if (!disabled) onClick() }}
+    <button type="button" disabled={disabled} onClick={onClick}
       style={{
+        display: 'block', width: '100%', border: 0, background: 'transparent', textAlign: 'start',
         padding: '10px 14px', fontSize: 12, cursor: disabled ? 'not-allowed' : 'pointer',
         color, opacity: disabled ? 0.5 : 1, fontWeight: highlight ? 600 : 500,
         transition: 'background .1s',
@@ -650,6 +668,6 @@ function ActionItem({ label, onClick, disabled, highlight, danger }: {
       onMouseEnter={e => { if (!disabled) (e.currentTarget as HTMLElement).style.background = 'var(--surface2)' }}
       onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = 'transparent'}>
       {label}
-    </div>
+    </button>
   )
 }

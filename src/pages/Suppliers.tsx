@@ -1,3 +1,5 @@
+import { useIsMobile } from '../lib/useIsMobile'
+import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
 import MobileDisclosure from '../components/MobileDisclosure'
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
@@ -39,6 +41,7 @@ const EMPTY_FORM = {
 }
 
 export default function Suppliers({ onNav }: { onNav?: (p: Page) => void }) {
+  const isMobile = useIsMobile()
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([])
   const [search, setSearch] = useState('')
   const [filterActive, setFilterActive] = useState<'all' | 'active' | 'inactive'>('active')
@@ -536,22 +539,11 @@ export default function Suppliers({ onNav }: { onNav?: (p: Page) => void }) {
   }
 
   // ── LIST VIEW ─────────────────────────────────────────
-  return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <div className="page-title">Suppliers</div>
-          <div className="page-sub">AP · Vendor management · <span className="sync-dot"></span> Live</div>
-        </div>
-        <div className="page-actions">
-          <button className="btn btn-ghost btn-sm" style={{ display: 'flex', alignItems: 'center', gap: 6 }} onClick={load}><Ic n="refresh" /> Refresh</button>
-          <button className="btn btn-primary btn-sm" style={{ display: 'flex', alignItems: 'center', gap: 6 }} onClick={openAdd}><Ic n="plus" s={13} /> Add Supplier</button>
-        </div>
-      </div>
-
+  const overview = (
+    <>
       {/* SHORTCUTS */}
       {onNav && (
-        <MobileDisclosure label="Shortcuts">
+        <>
           <div className="shortcut-bar">
             {[
               { icon: 'M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2 M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2z M9 12h6 M9 16h6', label: 'Purchase Order', page: 'purchase-order' as Page },
@@ -568,11 +560,11 @@ export default function Suppliers({ onNav }: { onNav?: (p: Page) => void }) {
               </button>
             ))}
           </div>
-        </MobileDisclosure>
+        </>
       )}
 
       {/* Summary banner */}
-      <div style={{ background: 'linear-gradient(135deg,rgba(168,85,247,.08) 0%,rgba(168,85,247,.04) 100%)', border: '1px solid rgba(168,85,247,.2)', borderRadius: 12, padding: '14px 20px', marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="compact-list-overview" style={{ background: 'linear-gradient(135deg,rgba(168,85,247,.08) 0%,rgba(168,85,247,.04) 100%)', border: '1px solid rgba(168,85,247,.2)', borderRadius: 12, padding: '14px 20px', marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>AP — Accounts Payable Control</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -594,27 +586,51 @@ export default function Suppliers({ onNav }: { onNav?: (p: Page) => void }) {
         </div>
       </div>
 
+    </>
+  )
+
+  return (
+    <div className="page compact-list-page">
+      <div className="page-header compact-list-heading">
+        <div>
+          <div className="page-title">Suppliers</div>
+          <div className="page-sub">AP · Vendor management · <span className="sync-dot"></span> Live</div>
+        </div>
+        <div className="page-actions">
+          {!isMobile && <button className="btn btn-ghost btn-sm" onClick={load}><Ic n="refresh" /> Refresh</button>}
+          <button className="btn btn-primary btn-sm compact-list-add" onClick={openAdd} aria-label="Add supplier"><Ic n="plus" s={13} /> Add<span className="desktop-add-label"> Supplier</span></button>
+        </div>
+      </div>
+
+      {!isMobile && overview}
+
       {/* Filters */}
-      <div style={{ display: 'flex', gap: 10, marginBottom: 16, alignItems: 'center' }}>
-        <input className="form-input" style={{ width: 220, padding: '7px 10px', fontSize: 12 }} placeholder="Search name, code, contact…" value={search} onChange={e => setSearch(e.target.value)} />
-        <select className="form-input" style={{ fontSize: 12, padding: '7px 10px', width: 150 }} value={filterActive} onChange={e => setFilterActive(e.target.value as 'all' | 'active' | 'inactive')}>
-          <option value="all">All</option>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
-        </select>
-        <div style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--text3)', marginLeft: 'auto' }}>{filtered.length} of {suppliers.length} shown</div>
+      <div className="compact-list-toolbar" style={{ display: 'flex', gap: 10, marginBottom: 16, alignItems: 'center' }}>
+        <input className="form-input compact-list-search" aria-label="Search suppliers" style={{ width: 220, padding: '7px 10px', fontSize: 12 }} placeholder={isMobile ? "Search suppliers" : "Search name, code, contact…"} value={search} onChange={e => setSearch(e.target.value)} />
+        <MobileDisclosure label="Options" className="compact-list-options">
+          <div className="compact-list-control-group">
+            <select className="form-input" aria-label="Supplier status" style={{ fontSize: 12, padding: '7px 10px', width: 150 }} value={filterActive} onChange={e => setFilterActive(e.target.value as 'all' | 'active' | 'inactive')}>
+              <option value="all">All</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+            <div style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--text3)', marginLeft: 'auto' }}>{filtered.length} of {suppliers.length} shown</div>
+            {isMobile && <button className="btn btn-ghost" onClick={load}><Ic n="refresh" /> Refresh</button>}
+          </div>
+          {isMobile && overview}
+        </MobileDisclosure>
       </div>
 
       {/* Supplier table */}
       {loading ? (
         <div className="card" style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text3)' }}>Loading…</div>
       ) : (
-        <div className="card">
+        <div className="card compact-list-results">
           {filtered.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text3)' }}>No suppliers found. Click + to add one.</div>
           ) : (
             <div className="table-wrap">
-              <table>
+              <CompactRecordTable columns={['Code', 'Supplier', 'Contact', 'Phone', 'Payment terms', 'Balance (TZS)', null]}>
                 <thead>
                   <tr>
                     <th>Code</th><th>Supplier Name</th><th>Contact</th>
@@ -624,9 +640,8 @@ export default function Suppliers({ onNav }: { onNav?: (p: Page) => void }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((s, i) => (
-                    <tr key={i} style={{ cursor: 'pointer' }}
-                      onClick={() => openLedger(s)}
+                  {filtered.map(s => (
+                    <CompactRecordRow key={s.id} title={s.name} subtitle={s.code} openLabel="Ledger" onOpen={() => openLedger(s)} style={{ cursor: 'pointer' }}
                       onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface2)')}
                       onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
                       <td className="td-mono" style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent)' }}>{s.code || ''}</td>
@@ -641,17 +656,18 @@ export default function Suppliers({ onNav }: { onNav?: (p: Page) => void }) {
                       <td className="td-mono" style={{ fontSize: 11 }}>{s.phone || ''}</td>
                       <td><span className="pill pill-gray" style={{ fontSize: 9 }}>{s.payment_terms || 'NET30'}</span></td>
                       <td className="td-right td-mono" style={{ fontWeight: 700, color: (s.balance_tzs || 0) > 0 ? 'var(--red)' : 'var(--text3)', fontSize: 12 }}>
-                        {(s.balance_tzs || 0) > 0 ? tzs(s.balance_tzs) : ''}
+                        {isMobile || (s.balance_tzs || 0) > 0 ? tzs(s.balance_tzs || 0) : ''}
+                        {isMobile && !!s.balance_usd && <div>USD {s.balance_usd.toLocaleString()}</div>}
                       </td>
                       <td onClick={e => e.stopPropagation()}>
                         <button onClick={() => openEdit(s)} style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 8px', cursor: 'pointer', fontSize: 11, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 4 }}>
                           <Ic n="edit" s={11} /> Edit
                         </button>
                       </td>
-                    </tr>
+                    </CompactRecordRow>
                   ))}
                 </tbody>
-              </table>
+              </CompactRecordTable>
             </div>
           )}
         </div>
