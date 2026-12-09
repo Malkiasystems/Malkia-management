@@ -334,10 +334,18 @@ export default function CustomerStatement({ customerId, onNav }: Props) {
   const printStatement = () => {
     const el = document.getElementById('customer-statement')
     if (!el || !customer) return
-    const printRes = printHtmlDocument(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Statement — ${customer.company || customer.name}</title>
+    const title = document.createElement('title')
+    title.textContent = `Statement — ${customer.company || customer.name}`
+    const printRes = printHtmlDocument(`<!DOCTYPE html><html><head><meta charset="utf-8">${title.outerHTML}
       <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Mono:wght@500&family=Instrument+Sans:wght@600&display=swap" rel="stylesheet">
       <style>
         *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+        :root{--display:'Syne',sans-serif;--mono:'DM Mono',monospace;--surface:#fff;--surface2:#f3f6f6;--border:#d8e3e2;--text:#142321;--text2:#405452;--text3:#546b68;--accent:#2d6c69;--accent-dim:#e4efee;--red:#b91c1c;--green:#087447}
+        #customer-statement{padding:28px 32px}
+        .statement-company-name{font-size:20px;font-weight:800;letter-spacing:-0.5px}
+        .statement-customer-name{font-size:17px;font-weight:800;line-height:1.2}
+        .statement-reference{font:800 16px var(--display)}
+        .statement-reference,.statement-date{white-space:nowrap}
         body{padding:12px;background:#f0f0f0;font-family:'Instrument Sans',sans-serif;font-size:11px}
         *{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important;color-adjust:exact !important}
         /* Tighter print: 8mm margins (was 10mm) + smaller body padding fit
@@ -363,13 +371,13 @@ export default function CustomerStatement({ customerId, onNav }: Props) {
     setToast('Generating image…'); setToastType('success')
     const existing = (window as any).html2canvas
     const generate = () => {
-      const fullWidth = el.scrollWidth || el.offsetWidth
-      const fullHeight = el.scrollHeight || el.offsetHeight
       ;(window as any).html2canvas(el, {
         scale: 1.5, useCORS: true, backgroundColor: '#ffffff',
-        width: fullWidth, height: fullHeight,
-        windowWidth: fullWidth, windowHeight: fullHeight,
-        scrollX: 0, scrollY: 0,
+        windowWidth: 1024, scrollX: 0, scrollY: 0,
+        onclone: (clonedDocument: Document, statement: HTMLElement) => {
+          statement.style.width = '760px'
+          clonedDocument.body.prepend(statement)
+        },
       }).then((canvas: HTMLCanvasElement) => {
         const link = document.createElement('a')
         link.download = `Statement-${customer.customer_number}-${range.to}.png`
@@ -517,8 +525,8 @@ export default function CustomerStatement({ customerId, onNav }: Props) {
       {/* ── Action bar ──────────────────────────────────────────────────── */}
       <div className="page-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <button onClick={() => onNav('customers')}
-            style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, width: 32, height: 32, cursor: 'pointer', color: 'var(--text3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          <button className="statement-back" onClick={() => onNav('customers')}
+            aria-label="Back to Customers" style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, width: 32, height: 32, cursor: 'pointer', color: 'var(--text3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             title="Back to Customers">
             <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
               <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
@@ -567,7 +575,7 @@ export default function CustomerStatement({ customerId, onNav }: Props) {
       </div>
 
       {/* ── Date range toolbar (not printed) ───────────────────────────── */}
-      <div className="no-print" style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      <div className="no-print statement-period" style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Period:</span>
         {DATE_PRESETS.map(p => (
           <button key={p.label} onClick={() => applyPreset(p.days)}
@@ -581,33 +589,33 @@ export default function CustomerStatement({ customerId, onNav }: Props) {
             {p.label}
           </button>
         ))}
-        <div style={{ width: 1, height: 22, background: 'var(--border)', margin: '0 4px' }} />
-        <input type="date" className="form-input" value={range.from}
-          onChange={e => setCustomFrom(e.target.value)}
-          style={{ width: 140, fontSize: 12 }} />
-        <span style={{ color: 'var(--text3)', fontSize: 11 }}>to</span>
-        <input type="date" className="form-input" value={range.to}
-          onChange={e => setCustomTo(e.target.value)}
-          style={{ width: 140, fontSize: 12 }} />
+        <div className="statement-period-divider" style={{ width: 1, height: 22, background: 'var(--border)', margin: '0 4px' }} />
+        <div className="statement-date-range">
+          <input type="date" className="form-input" aria-label="Statement start date" value={range.from}
+            onChange={e => setCustomFrom(e.target.value)} />
+          <span style={{ color: 'var(--text3)', fontSize: 11 }}>to</span>
+          <input type="date" className="form-input" aria-label="Statement end date" value={range.to}
+            onChange={e => setCustomTo(e.target.value)} />
+        </div>
       </div>
 
       {/* ═════ PRINTABLE STATEMENT ═════════════════════════════════════ */}
       {/* Everything inside this div is what gets exported to PDF / PNG.    */}
-      <div id="customer-statement" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '28px 32px' }}>
+      <div id="customer-statement" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12 }}>
 
         {/* Statement header — layout flips based on logo_position setting.
             • left  : logo + company info on left, statement meta on right
             • right : company info on left, logo + statement meta on right
             • center: logo centered above company info, statement meta still right
             For prints/PDFs the logo loads from a public Supabase Storage URL. */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid var(--border)', paddingBottom: 16, marginBottom: 16, flexDirection: brand.logo_position === 'center' ? 'column' : 'row', gap: brand.logo_position === 'center' ? 10 : 0 }}>
+        <div className="statement-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid var(--border)', paddingBottom: 16, marginBottom: 16, flexDirection: brand.logo_position === 'center' ? 'column' : 'row', gap: brand.logo_position === 'center' ? 10 : 0 }}>
           {brand.logo_position === 'center' && brand.logo_url && (
             <img src={brand.logo_url} alt={brand.company_name}
               style={{ height: brand.logo_height_px, alignSelf: 'center' }}
               onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
             />
           )}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, order: brand.logo_position === 'right' ? 1 : 0 }}>
+          <div className="statement-company" style={{ display: 'flex', alignItems: 'center', gap: 14, order: brand.logo_position === 'right' ? 1 : 0 }}>
             {brand.logo_position === 'left' && brand.logo_url && (
               <img src={brand.logo_url} alt={brand.company_name}
                 style={{ height: brand.logo_height_px }}
@@ -615,7 +623,7 @@ export default function CustomerStatement({ customerId, onNav }: Props) {
               />
             )}
             <div>
-              <div style={{ fontFamily: 'var(--display)', fontSize: 20, fontWeight: 800, color: 'var(--text)', letterSpacing: -0.5, marginBottom: 2 }}>
+              <div className="statement-company-name" style={{ fontFamily: 'var(--display)', color: 'var(--text)', marginBottom: 2 }}>
                 {brand.company_name}
               </div>
               {brand.tagline && (
@@ -628,7 +636,7 @@ export default function CustomerStatement({ customerId, onNav }: Props) {
               </div>
             </div>
           </div>
-          <div style={{ textAlign: 'right', order: brand.logo_position === 'right' ? 0 : 1, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: brand.logo_position === 'right' ? 6 : 0 }}>
+          <div className="statement-meta" style={{ textAlign: 'right', order: brand.logo_position === 'right' ? 0 : 1, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: brand.logo_position === 'right' ? 6 : 0 }}>
             {brand.logo_position === 'right' && brand.logo_url && (
               <img src={brand.logo_url} alt={brand.company_name}
                 style={{ height: brand.logo_height_px, marginBottom: 4 }}
@@ -636,24 +644,24 @@ export default function CustomerStatement({ customerId, onNav }: Props) {
               />
             )}
             <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 1 }}>Statement</div>
-            <div style={{ fontFamily: 'var(--display)', fontSize: 16, fontWeight: 800, color: 'var(--accent)', marginTop: 2 }}>
+            <div className="statement-reference" style={{ color: 'var(--accent)', marginTop: 2 }}>
               {customer.customer_number}
             </div>
             <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 4, lineHeight: 1.4 }}>
-              Period: <span style={{ color: 'var(--text2)' }}>{range.from}</span> → <span style={{ color: 'var(--text2)' }}>{range.to}</span>
+              Period: <span className="statement-date" style={{ color: 'var(--text2)' }}>{range.from}</span> → <span className="statement-date" style={{ color: 'var(--text2)' }}>{range.to}</span>
             </div>
             <div style={{ fontSize: 9, color: 'var(--text3)' }}>
-              Generated: {today()}
+              Generated: <span className="statement-date">{today()}</span>
             </div>
           </div>
         </div>
 
         {/* Customer block + at-a-glance stats — denser layout (4 stats in
             a single row instead of 2x2 grid) frees vertical space. */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 14 }}>
+        <div className="statement-overview" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 14 }}>
           <div>
             <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>Statement For</div>
-            <div style={{ fontFamily: 'var(--display)', fontSize: 17, fontWeight: 800, color: 'var(--text)', lineHeight: 1.2 }}>
+            <div className="statement-customer-name" style={{ fontFamily: 'var(--display)', color: 'var(--text)' }}>
               {customer.company || customer.name}
             </div>
             {customer.contact_person && (
@@ -688,7 +696,7 @@ export default function CustomerStatement({ customerId, onNav }: Props) {
             there's nothing open (no point cluttering a clean account). */}
         {aging.total > 0 && (
           <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 12px', marginBottom: 14, background: 'var(--surface2)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+            <div className="statement-aging-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
               <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.8, fontWeight: 600 }}>
                 Aging of Outstanding Balance (as of {range.to})
               </div>
@@ -696,7 +704,7 @@ export default function CustomerStatement({ customerId, onNav }: Props) {
                 Total: <span style={{ fontWeight: 700, color: 'var(--red)' }}>TZS {aging.total.toLocaleString()}</span>
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
+            <div className="statement-aging-buckets" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
               {[
                 { label: 'Current',  val: aging.current, color: '#22c55e' },
                 { label: '1-30 d',   val: aging.d1_30,   color: '#fbbf24' },
@@ -722,7 +730,8 @@ export default function CustomerStatement({ customerId, onNav }: Props) {
         )}
 
         {/* ── Ledger table ──────────────────────────────────────────── */}
-        <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
+        <div className="statement-ledger" role="region" aria-label="Statement transactions" tabIndex={0}
+          style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
             <thead>
               <tr style={{ background: 'var(--surface2)' }}>

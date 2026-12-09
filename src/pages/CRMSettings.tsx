@@ -88,7 +88,7 @@ export default function CRMSettings() {
   const s = {
     page: { padding: 32, maxWidth: 1200, margin: '0 auto' } as React.CSSProperties,
     header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 } as React.CSSProperties,
-    title: { fontFamily: 'Syne, sans-serif', fontSize: 28, fontWeight: 800, marginBottom: 4 } as React.CSSProperties,
+    title: { fontFamily: 'var(--display)', fontSize: 28, fontWeight: 800, marginBottom: 4 } as React.CSSProperties,
     sub: { fontSize: 13, color: 'var(--text3)' } as React.CSSProperties,
     tabs: { display: 'flex', gap: 4, background: 'var(--surface2)', padding: 4, borderRadius: 10, marginBottom: 24, flexWrap: 'wrap' } as React.CSSProperties,
     tab: (active: boolean) => ({
@@ -98,7 +98,7 @@ export default function CRMSettings() {
       display: 'flex', alignItems: 'center', gap: 6, transition: 'all .15s'
     }) as React.CSSProperties,
     card: { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: 24, marginBottom: 20 } as React.CSSProperties,
-    cardTitle: { fontFamily: 'Syne, sans-serif', fontSize: 16, fontWeight: 700, marginBottom: 16 } as React.CSSProperties,
+    cardTitle: { fontFamily: 'var(--display)', fontSize: 16, fontWeight: 700, marginBottom: 16 } as React.CSSProperties,
     row: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 16 } as React.CSSProperties,
     field: { marginBottom: 16 } as React.CSSProperties,
     label: { display: 'block', fontSize: 11, fontWeight: 600, color: 'var(--text3)', marginBottom: 6, textTransform: 'uppercase' as const, letterSpacing: 0.5 } as React.CSSProperties,

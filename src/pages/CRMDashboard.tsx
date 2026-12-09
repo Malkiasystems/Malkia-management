@@ -164,7 +164,7 @@ export default function CRMDashboard({ onNav }: Props) {
   const s = {
     page: { padding: 32, maxWidth: 1400, margin: '0 auto' } as React.CSSProperties,
     header: { marginBottom: 28 } as React.CSSProperties,
-    title: { fontFamily: 'Syne, sans-serif', fontSize: 28, fontWeight: 800, marginBottom: 4 } as React.CSSProperties,
+    title: { fontFamily: 'var(--display)', fontSize: 28, fontWeight: 800, marginBottom: 4 } as React.CSSProperties,
     sub: { fontSize: 13, color: 'var(--text3)' } as React.CSSProperties,
     grid4: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 } as React.CSSProperties,
     grid3: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 } as React.CSSProperties,
@@ -179,7 +179,7 @@ export default function CRMDashboard({ onNav }: Props) {
     statChange: { fontSize: 11, color: 'var(--text3)' } as React.CSSProperties,
     section: { display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 20 } as React.CSSProperties,
     card: { background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: 20 } as React.CSSProperties,
-    cardTitle: { fontFamily: 'Syne, sans-serif', fontSize: 15, fontWeight: 700, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' } as React.CSSProperties,
+    cardTitle: { fontFamily: 'var(--display)', fontSize: 15, fontWeight: 700, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' } as React.CSSProperties,
     quickAction: { padding: '12px 16px', background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 10, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12, transition: 'all .15s' } as React.CSSProperties,
     activityItem: { display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--border)' } as React.CSSProperties,
   }
