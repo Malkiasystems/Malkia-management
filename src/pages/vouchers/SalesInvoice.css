@@ -20,7 +20,17 @@
   gap: 4px 16px;
   margin-bottom: 8px;
 }
-.si-customer-notice svg { flex: 0 0 auto; }
+.si-customer-notice {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface2);
+  color: var(--text2);
+  font-size: 12px;
+}
+.si-customer-notice .btn { margin-top: 6px; }
+.si-mobile-salesperson { display: none; }
 
 .si-fields { display: grid; gap: 10px; }
 .si-terms-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); margin-bottom: 10px; }
@@ -90,8 +100,14 @@
     min-height: 44px;
     justify-content: center;
   }
-  .sales-invoice-page .voucher-journal { display: block !important; line-height: 1.55; }
-  .sales-invoice-page .voucher-journal > span { white-space: nowrap; }
+  .si-desktop-terms, .si-products .si-step-helper { display: none; }
+  .si-mobile-salesperson {
+    display: grid;
+    gap: 4px;
+    margin-bottom: 12px;
+    font-size: 12px;
+    color: var(--text2);
+  }
   .sales-invoice-page .si-2pane .form-input {
     min-width: 0;
     max-width: 100%;
@@ -101,14 +117,13 @@
   .si-customer-title { flex-wrap: wrap; }
   .si-selected-customer { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .si-customer-credit { min-width: 0; text-align: start; }
-  .si-terms-fields, .si-extra-fields, .si-payment-fields {
+  .si-payment-fields {
     grid-template-columns: minmax(0, 1fr);
   }
   .sales-invoice-page input[type=date]::-webkit-date-and-time-value {
     text-align: start;
     min-height: 1.2em;
   }
-  .si-more-options { min-height: 44px; }
   .si-line-amounts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
