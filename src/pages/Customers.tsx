@@ -11,6 +11,8 @@ import type { Page, LifeStage } from '../lib/types'
 import { LIFE_STAGE_LABELS } from '../lib/types'
 import { useTableSort } from '../lib/useTableSort'
 import { useAuth } from '../lib/useAuth'
+import { useIsMobile } from '../lib/useIsMobile'
+import './Customers.css'
 import { waNumber, buildReminderMessage } from '../lib/reminderTemplates'
 import ContactWhatsAppDialog from './customers/ContactWhatsAppDialog'
 import CashCustomerDetail from './customers/CashCustomerDetail'  // cash-customer profile: purchase history, top products, stage migration, notes
@@ -209,6 +211,8 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   // The tab is seeded from (and reported back to) the parent, so navigating away
   // to a ledger or receipt and pressing Back returns you to the SAME tab rather
   // than snapping to 'cash'.
+  const isMobile = useIsMobile()
+  const [selectingOnMobile, setSelectingOnMobile] = useState(false)
   const [tab, setTabState] = useState<'cash'|'wholesale'>(initialTab || 'cash')
   // Total Past Due (Joe, 28 Sep): EXACT figure from open-item accounting —
   // customer_ledger_entries keeps remaining_amount per invoice, so this is
@@ -743,7 +747,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
 
   const sortStorageKey = tab === 'cash' ? 'malkia.customers.sort.cash' : 'malkia.customers.sort.wholesale'
   const defaultSort = useMemo(() => [{ key: 'name', direction: 'asc' as const }], [])
-  const { sorted: sortedByColumn, onHeaderClick, getSortIndex, getSortDir } =
+  const { sorted: sortedByColumn, sortSpecs, setSortSpecs, onHeaderClick, getSortIndex, getSortDir } =
     useTableSort<Customer>(filtered, { storageKey: sortStorageKey, defaultSort, accessor: sortAccessor })
 
   // ── Statement (ledger) sorting ────────────────────────────────────────────
@@ -797,9 +801,9 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   // Everything above still operates on the FULL filtered set: the counts, the
   // totals, and select-all are unchanged, because a window that quietly
   // shrinks a bulk WhatsApp send would be a much worse bug than a slow list.
-  const WINDOW_STEP = 120
+  const WINDOW_STEP = isMobile ? 48 : 120
   const [windowSize, setWindowSize] = useState(WINDOW_STEP)
-  useEffect(() => { setWindowSize(WINDOW_STEP) }, [tab, deferredSearch, segFilter, stageFilter, showPausedOnly, showHidden])
+  useEffect(() => { setWindowSize(WINDOW_STEP) }, [WINDOW_STEP, tab, deferredSearch, segFilter, spFilter, stageFilter, showPausedOnly, showHidden, overdueOnly])
   // ── Export (current filtered + sorted view) ────────────────────────────
   // Excel via the xlsx dependency; PDF via a print window (the browser's
   // "Save as PDF"), which needs no extra library and matches how invoices
@@ -847,7 +851,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   const visible = useMemo(() => sorted.slice(0, windowSize), [sorted, windowSize])
   const hiddenCount = sorted.length - visible.length
 
-  const sentinelRef = useRef<HTMLTableRowElement | null>(null)
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
     const el = sentinelRef.current
     if (!el || hiddenCount <= 0) return
@@ -856,7 +860,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
     }, { rootMargin: '400px' })
     io.observe(el)
     return () => io.disconnect()
-  }, [hiddenCount])
+  }, [hiddenCount, view, loading, WINDOW_STEP])
 
   // (The statement's running balance is worked out in ledgerRows above, with its sorting.)
 
@@ -922,9 +926,9 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
     }
 
     return (
-      <div className="page">
+      <div className="page customer-ledger-page">
         <div className="page-header">
-          <div style={{ display:'flex',alignItems:'center',gap:12 }}>
+          <div className="customer-ledger-heading" style={{ display:'flex',alignItems:'center',gap:12 }}>
             <button className="btn btn-ghost btn-sm" title="Back to the customer list" style={{ display:'flex',alignItems:'center',gap:6,whiteSpace:'nowrap',fontWeight:600,color:'var(--text)' }} onClick={() => { setView('list'); onLedgerChange?.(null); setRestored(false) }}>
               <Ic n="back" s={15} /> Back to Customers
             </button>
@@ -1063,7 +1067,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
           ) : rows.length === 0 ? (
             <div style={{ textAlign:'center',padding:'40px 0',color:'var(--text3)' }}>No ledger entries yet.</div>
           ) : (
-            <div className="table-wrap cust-ledger">
+            <div className="table-wrap cust-ledger" role="region" aria-label="Customer ledger entries" tabIndex={0}>
               {/* Compact rows: dates, references and amounts stay on one line and the cells
                   are tighter, so more of the statement fits on screen (Joe, 24 Nov 2026).
                   Before this, "RCP-10-1767" and "TZS 1,080,000" each broke over 2-3 lines. */}
@@ -1310,8 +1314,20 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   }
 
   // ── LIST VIEW ────────────────────────────────────────────────────────────
+  const mobileSortOptions = [
+    { key: tab === 'cash' ? 'name' : 'company', direction: 'asc', label: 'Name A–Z' },
+    { key: tab === 'cash' ? 'name' : 'company', direction: 'desc', label: 'Name Z–A' },
+    { key: 'balance', direction: 'desc', label: 'Highest balance' },
+    { key: 'last_purchase', direction: 'desc', label: 'Most recent purchase' },
+  ] as const
+  const mobileSort = mobileSortOptions.find(option =>
+    sortSpecs.length === 1 && option.key === sortSpecs[0].key && option.direction === sortSpecs[0].direction
+  )
+  const mobileSortValue = mobileSort ? `${mobileSort.key}:${mobileSort.direction}` : ''
+  const allVisibleSelected = sorted.length > 0 && sorted.every(c => c.id && selectedIds.has(c.id))
+
   return (
-    <div className="page">
+    <div className="page customer-directory">
       <div className="page-header">
         <div>
           <div className="page-title">Customers</div>
@@ -1332,9 +1348,8 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
         </div>
       </div>
 
-      {/* SHORTCUTS */}
-      {onNav && (
-        <MobileDisclosure label="Shortcuts">
+      <MobileDisclosure label={onNav ? 'Account & shortcuts' : 'Account summary'}>
+        {onNav && (
           <div className="shortcut-bar">
             {[
               { icon: 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-8 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', label: 'Cash Sale', page: 'cash-sale' as Page },
@@ -1355,144 +1370,163 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
               </button>
             ))}
           </div>
-        </MobileDisclosure>
-      )}
-
-      {/* Master account banner */}
-      <div style={{ background:'linear-gradient(135deg,rgba(133,194,190,.08) 0%,rgba(133,194,190,.04) 100%)',border:'1px solid rgba(133,194,190,.2)',borderRadius:12,padding:'14px 20px',marginBottom:20,display:'flex',justifyContent:'space-between',alignItems:'center' }}>
-        <div>
-          <div style={{ fontSize:10,fontFamily:'var(--mono)',color:'var(--text3)',textTransform:'uppercase',letterSpacing:1,marginBottom:4 }}>
-            {tab==='cash' ? 'Master AR Account' : 'AR — Wholesale Control Account'}
-          </div>
-          <div style={{ display:'flex',alignItems:'center',gap:10 }}>
-            <span style={{ fontFamily:'var(--mono)',fontSize:16,fontWeight:800,color:'var(--accent)',background:'var(--accent-dim)',padding:'3px 10px',borderRadius:6 }}>
-              {tab==='cash' ? 'DAR502' : '1050-WHL'}
-            </span>
-            <span style={{ fontFamily:'var(--display)',fontSize:15,fontWeight:700 }}>
-              {tab==='cash' ? 'Dar HQ Cash Sales' : 'Accounts Receivable — Wholesale'}
-            </span>
-          </div>
-        </div>
-        <div style={{ display:'grid',gridTemplateColumns:`repeat(${tab==='wholesale'?4:3},1fr)`,gap:20,textAlign:'right' }}>
-          {[
-            { label:'Total Customers', val: customers.length },
-            { label:'Total AR Balance', val: tzs(totalBalance), color: totalBalance>0?'var(--red)':'var(--green)' },
-            tab==='wholesale'
-              // Honest label (Joe, 28 Sep): this is the SUM OF CREDIT LIMITS,
-              // the theoretical ceiling, not credit actually out with
-              // customers — that is the AR Balance beside it. Many limits
-              // are 1M defaults on wholesalers who pay cash, so this number
-              // must never be read as exposure.
-              ? { label:'Sum of Credit Limits', val: tzs(totalCredit), color:'var(--text3)' }
-              : { label:'With Balance', val: customers.filter(c=>(c.balance||0)>0).length },
-            ...(tab==='wholesale' ? [{
-              // Exact past-due money from open-item entries; click filters
-              // the list to only customers carrying it.
-              label: overdueOnly ? 'Past Due · filtering' : 'Total Past Due',
-              val: tzs(pastDue.total),
-              color: pastDue.total > 0 ? 'var(--red)' : 'var(--green)',
-              onClick: () => setOverdueOnly(o => !o),
-              active: overdueOnly,
-            }] : []),
-          ].map((item,i) => (
-            <div key={i}
-              onClick={(item as any).onClick}
-              title={(item as any).onClick ? 'Click to show only customers with past-due invoices' : undefined}
-              style={(item as any).onClick ? { cursor:'pointer', padding:'4px 8px', margin:'-4px -8px', borderRadius:8, background:(item as any).active ? 'rgba(214,84,60,.12)' : 'transparent', border:(item as any).active ? '1px solid var(--red)' : '1px solid transparent' } : undefined}>
-              <div style={{ fontSize:9,fontFamily:'var(--mono)',color:'var(--text3)',textTransform:'uppercase',marginBottom:4 }}>{item.label}</div>
-              <div style={{ fontFamily:'var(--mono)',fontSize:15,fontWeight:700,color:(item as any).color||'var(--text)' }}>{item.val}</div>
+        )}
+        {/* Master account banner */}
+        <div className="customer-account-banner" style={{ background:'linear-gradient(135deg,rgba(133,194,190,.08) 0%,rgba(133,194,190,.04) 100%)',border:'1px solid rgba(133,194,190,.2)',borderRadius:12,padding:'14px 20px',marginBottom:20,display:'flex',justifyContent:'space-between',alignItems:'center' }}>
+          <div>
+            <div style={{ fontSize:10,fontFamily:'var(--mono)',color:'var(--text3)',textTransform:'uppercase',letterSpacing:1,marginBottom:4 }}>
+              {tab==='cash' ? 'Master AR Account' : 'AR — Wholesale Control Account'}
             </div>
-          ))}
+            <div style={{ display:'flex',alignItems:'center',gap:10 }}>
+              <span style={{ fontFamily:'var(--mono)',fontSize:16,fontWeight:800,color:'var(--accent)',background:'var(--accent-dim)',padding:'3px 10px',borderRadius:6 }}>
+                {tab==='cash' ? 'DAR502' : '1050-WHL'}
+              </span>
+              <span style={{ fontFamily:'var(--display)',fontSize:15,fontWeight:700 }}>
+                {tab==='cash' ? 'Dar HQ Cash Sales' : 'Accounts Receivable — Wholesale'}
+              </span>
+            </div>
+          </div>
+          <div className="customer-account-metrics" style={{ display:'grid',gridTemplateColumns:`repeat(${tab==='wholesale'?4:3},1fr)`,gap:20,textAlign:'right' }}>
+            {[
+              { label:'Total Customers', val: customers.length },
+              { label:'Total AR Balance', val: tzs(totalBalance), color: totalBalance>0?'var(--red)':'var(--green)' },
+              tab==='wholesale'
+                // Honest label (Joe, 28 Sep): this is the SUM OF CREDIT LIMITS,
+                // the theoretical ceiling, not credit actually out with
+                // customers — that is the AR Balance beside it. Many limits
+                // are 1M defaults on wholesalers who pay cash, so this number
+                // must never be read as exposure.
+                ? { label:'Sum of Credit Limits', val: tzs(totalCredit), color:'var(--text3)' }
+                : { label:'With Balance', val: customers.filter(c=>(c.balance||0)>0).length },
+              ...(tab==='wholesale' ? [{
+                // Exact past-due money from open-item entries; click filters
+                // the list to only customers carrying it.
+                label: overdueOnly ? 'Past Due · filtering' : 'Total Past Due',
+                val: tzs(pastDue.total),
+                color: pastDue.total > 0 ? 'var(--red)' : 'var(--green)',
+                onClick: () => setOverdueOnly(o => !o),
+                active: overdueOnly,
+              }] : []),
+            ].map((item,i) => (
+              <div key={i}
+                onClick={(item as any).onClick}
+                title={(item as any).onClick ? 'Click to show only customers with past-due invoices' : undefined}
+                style={(item as any).onClick ? { cursor:'pointer', padding:'4px 8px', margin:'-4px -8px', borderRadius:8, background:(item as any).active ? 'rgba(214,84,60,.12)' : 'transparent', border:(item as any).active ? '1px solid var(--red)' : '1px solid transparent' } : undefined}>
+                <div style={{ fontSize:9,fontFamily:'var(--mono)',color:'var(--text3)',textTransform:'uppercase',marginBottom:4 }}>{item.label}</div>
+                <div style={{ fontFamily:'var(--mono)',fontSize:15,fontWeight:700,color:(item as any).color||'var(--text)' }}>{item.val}</div>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      </MobileDisclosure>
 
       {/* Tabs */}
-      <div style={{ display:'flex',gap:4,background:'var(--surface2)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:4,marginBottom:20,width:'fit-content' }}>
+      <div className="customer-type-tabs" style={{ display:'flex',gap:4,background:'var(--surface2)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:4,marginBottom:20,width:'fit-content' }}>
         {[{ id:'cash',label:'Retail Contacts (DAR502)' },{ id:'wholesale',label:'Wholesale Contacts' }].map(t => (
-          <button key={t.id} onClick={() => { setTab(t.id as any); setSegFilter('all'); setSearch(''); setStageFilter('all'); setShowPausedOnly(false); setShowHidden(false) }}
+          <button type="button" key={t.id} aria-pressed={tab === t.id} onClick={() => { setTab(t.id as any); setSegFilter('all'); setSearch(''); setStageFilter('all'); setShowPausedOnly(false); setShowHidden(false) }}
             style={{ padding:'8px 20px',fontSize:12,fontWeight:600,background:tab===t.id?'var(--accent)':'transparent',color:tab===t.id?'#fff':'var(--text3)',border:'none',cursor:'pointer',borderRadius:'var(--r)',transition:'all .15s' }}>
-            {t.label}
+            {isMobile ? (t.id === 'cash' ? 'Retail' : 'Wholesale') : t.label}
           </button>
         ))}
       </div>
 
       {/* Filters */}
-      <div style={{ display:'flex',gap:10,marginBottom:16,alignItems:'center',flexWrap:'wrap' }}>
-        <input className="form-input" style={{ width:220,padding:'7px 10px',fontSize:12 }} placeholder={tab==='cash'?'Search name, WA, or CONT…':'Search name, WHL/DEB number…'} value={search} onChange={e => setSearch(e.target.value)} />
-        <select className="form-input" style={{ fontSize:12,padding:'7px 10px',width:150 }} value={segFilter} onChange={e => setSegFilter(e.target.value)}>
-          <option value="all">All Segments</option>
-          {SEGMENTS[tab==='cash'?'cash':'wholesale'].map(s => <option key={s} value={s.toLowerCase()}>{s}</option>)}
-        </select>
-        {tab==='wholesale' && (
-          <>
-            <select className="form-input" style={{ fontSize:12,padding:'7px 10px',width:170 }} value={spFilter} onChange={e => setSpFilter(e.target.value)}
-              title="Filter by assigned salesperson">
-              <option value="all">All Salespeople</option>
-              <option value="none">Unassigned</option>
-              {salespeople.map(s => <option key={s.id} value={s.id}>{spLabel(s)}</option>)}
-            </select>
-            <label style={{ display:'flex',alignItems:'center',gap:6,fontSize:11,color:'var(--text3)',cursor:'pointer' }}
-              title="Hidden contacts are excluded from pickers but still appear in reports and statements">
-              <input type="checkbox" checked={showHidden} onChange={e => setShowHidden(e.target.checked)} />
-              Show hidden
-            </label>
-          </>
+      <div className="customer-filter-bar" style={{ display:'flex',gap:10,marginBottom:16,alignItems:'center',flexWrap:'wrap' }}>
+        <input className="form-input customer-search" aria-label="Search customers" style={{ width:220,padding:'7px 10px',fontSize:12 }} placeholder={tab==='cash'?'Search name, WA, or CONT…':'Search name, WHL/DEB number…'} value={search} onChange={e => setSearch(e.target.value)} />
+        <MobileDisclosure label="Filters & exports" className="customer-filter-disclosure">
+          <select className="form-input" aria-label="Segment" style={{ fontSize:12,padding:'7px 10px',width:150 }} value={segFilter} onChange={e => setSegFilter(e.target.value)}>
+            <option value="all">All Segments</option>
+            {SEGMENTS[tab==='cash'?'cash':'wholesale'].map(s => <option key={s} value={s.toLowerCase()}>{s}</option>)}
+          </select>
+          {tab==='wholesale' && (
+            <>
+              <select className="form-input" style={{ fontSize:12,padding:'7px 10px',width:170 }} value={spFilter} onChange={e => setSpFilter(e.target.value)}
+                title="Filter by assigned salesperson">
+                <option value="all">All Salespeople</option>
+                <option value="none">Unassigned</option>
+                {salespeople.map(s => <option key={s.id} value={s.id}>{spLabel(s)}</option>)}
+              </select>
+              <label style={{ display:'flex',alignItems:'center',gap:6,fontSize:11,color:'var(--text3)',cursor:'pointer' }}
+                title="Hidden contacts are excluded from pickers but still appear in reports and statements">
+                <input type="checkbox" checked={showHidden} onChange={e => setShowHidden(e.target.checked)} />
+                Show hidden
+              </label>
+            </>
+          )}
+          <div style={{ marginLeft:'auto', display:'flex', gap:8 }}>
+            <button className="btn btn-ghost btn-sm" style={{ fontSize:11 }} onClick={exportExcel}
+              title="Download the current filtered list as an Excel file">⬇ Excel</button>
+            <button className="btn btn-ghost btn-sm" style={{ fontSize:11 }} onClick={exportPdf}
+              title="Open a print view of the current filtered list — use Save as PDF">⬇ PDF</button>
+          </div>
+          {tab==='cash' && (
+            <>
+              <select
+                className="form-input"
+                style={{ fontSize:12,padding:'7px 10px',width:170 }}
+                value={stageFilter}
+                onChange={e => setStageFilter(e.target.value as typeof stageFilter)}
+                title="Filter by life stage"
+              >
+                <option value="all">All Life Stages</option>
+                <option value="unclassified">⚠️ Unclassified</option>
+                <option value="ttc">TTC</option>
+                <option value="pregnancy">Pregnancy</option>
+                <option value="postpartum">Postpartum</option>
+                <option value="parenting">Parenting</option>
+              </select>
+              {/* Classification queue shortcut */}
+              <button
+                type="button"
+                onClick={() => { setStageFilter('unclassified'); setSearch(''); setSegFilter('all'); setShowPausedOnly(false) }}
+                title="Jump to all cash customers without a classified life stage"
+                style={{ background:stageFilter==='unclassified'?'var(--accent)':'var(--surface2)',color:stageFilter==='unclassified'?'#fff':'var(--text3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'7px 12px',fontSize:11,fontWeight:600,cursor:'pointer' }}
+              >
+                Classification Queue
+              </button>
+              {/* Paused profiles filter — sensitive exits */}
+              <label style={{ display:'flex',alignItems:'center',gap:6,fontSize:11,color:'var(--text3)',cursor:'pointer' }}>
+                <input type="checkbox" checked={showPausedOnly} onChange={e => setShowPausedOnly(e.target.checked)} />
+                Paused profiles only
+              </label>
+            </>
+          )}
+        </MobileDisclosure>
+        {isMobile && (
+          <select className="form-input customer-sort" aria-label="Sort customers" value={mobileSortValue}
+            onChange={event => {
+              const choice = mobileSortOptions.find(option => `${option.key}:${option.direction}` === event.target.value)
+              if (choice) setSortSpecs([{ key: choice.key, direction: choice.direction }])
+            }}>
+            {!mobileSortValue && <option value="" disabled>Sort customers</option>}
+            {mobileSortOptions.map(option => (
+              <option key={`${option.key}:${option.direction}`} value={`${option.key}:${option.direction}`}>{option.label}</option>
+            ))}
+          </select>
         )}
-        <div style={{ marginLeft:'auto', display:'flex', gap:8 }}>
-          <button className="btn btn-ghost btn-sm" style={{ fontSize:11 }} onClick={exportExcel}
-            title="Download the current filtered list as an Excel file">⬇ Excel</button>
-          <button className="btn btn-ghost btn-sm" style={{ fontSize:11 }} onClick={exportPdf}
-            title="Open a print view of the current filtered list — use Save as PDF">⬇ PDF</button>
-        </div>
-        {tab==='cash' && (
-          <>
-            <select
-              className="form-input"
-              style={{ fontSize:12,padding:'7px 10px',width:170 }}
-              value={stageFilter}
-              onChange={e => setStageFilter(e.target.value as typeof stageFilter)}
-              title="Filter by life stage"
-            >
-              <option value="all">All Life Stages</option>
-              <option value="unclassified">⚠️ Unclassified</option>
-              <option value="ttc">TTC</option>
-              <option value="pregnancy">Pregnancy</option>
-              <option value="postpartum">Postpartum</option>
-              <option value="parenting">Parenting</option>
-            </select>
-            {/* Classification queue shortcut */}
-            <button
-              type="button"
-              onClick={() => { setStageFilter('unclassified'); setSearch(''); setSegFilter('all'); setShowPausedOnly(false) }}
-              title="Jump to all cash customers without a classified life stage"
-              style={{ background:stageFilter==='unclassified'?'var(--accent)':'var(--surface2)',color:stageFilter==='unclassified'?'#fff':'var(--text3)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:'7px 12px',fontSize:11,fontWeight:600,cursor:'pointer' }}
-            >
-              Classification Queue
-            </button>
-            {/* Paused profiles filter — sensitive exits */}
-            <label style={{ display:'flex',alignItems:'center',gap:6,fontSize:11,color:'var(--text3)',cursor:'pointer' }}>
-              <input type="checkbox" checked={showPausedOnly} onChange={e => setShowPausedOnly(e.target.checked)} />
-              Paused profiles only
-            </label>
-          </>
+        {isMobile && tab === 'cash' && (
+          <button type="button" className="btn btn-ghost customer-select-mode" aria-pressed={selectingOnMobile}
+            onClick={() => setSelectingOnMobile(value => !value)}>
+            {selectingOnMobile ? 'Done selecting' : 'Select contacts'}
+          </button>
         )}
-        <div style={{ fontFamily:'var(--mono)',fontSize:11,color:'var(--text3)',marginLeft:'auto' }}>{filtered.length} of {customers.length} shown</div>
+        <div className="customer-result-count" style={{ fontFamily:'var(--mono)',fontSize:11,color:'var(--text3)',marginLeft:'auto' }}>{filtered.length} of {customers.length} shown</div>
       </div>
 
       {/* Customer table */}
       {loading ? (
         <div className="card" style={{ textAlign:'center',padding:'40px 0',color:'var(--text3)' }}>Loading…</div>
       ) : (
-        <div className="card">
+        <div className={isMobile && filtered.length ? 'customer-directory-results' : 'card'}>
           {filtered.length === 0 ? (
             <div style={{ textAlign:'center',padding:'40px 0',color:'var(--text3)' }}>
               No {tab==='cash'?'cash contacts':'wholesale contacts'} found. Click + to add one.
             </div>
           ) : (
-            <div className="table-wrap">
+            <div className={isMobile ? 'customer-mobile-results' : 'table-wrap customer-desktop-results'}>
               {/* Bulk action bar — only renders when at least one customer is selected */}
               {tab === 'cash' && selectedIds.size > 0 && (
-                <div style={{
+                <div className="customer-bulk-actions" style={{
                   background: 'var(--accent)', color: '#000',
                   padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 12,
                   fontSize: 12, fontWeight: 700, marginBottom: 8, borderRadius: 8,
@@ -1514,6 +1548,99 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                   >Clear selection</button>
                 </div>
               )}
+              {isMobile ? (
+                <>
+                  {tab === 'cash' && selectingOnMobile && (
+                    <label className="customer-select-all">
+                      <input type="checkbox" checked={allVisibleSelected}
+                        onChange={() => toggleAllVisible(sorted.map(c => c.id).filter(Boolean))} />
+                      Select all results
+                    </label>
+                  )}
+                  <ul className="customer-cards">
+                    {visible.map((c, index) => {
+                      const wholesale = tab === 'wholesale'
+                      const name = (wholesale ? c.company || c.name : c.name) || 'Unnamed customer'
+                      const contact = wholesale ? c.contact_person : c.company
+                      const balance = c.balance || 0
+                      return (
+                        <li className="customer-list-card" key={c.id ?? index}>
+                          <div className="customer-card-heading">
+                            {!wholesale && selectingOnMobile && (
+                              <input type="checkbox" aria-label={`Select ${name}`} checked={!!c.id && selectedIds.has(c.id)}
+                                onChange={() => c.id && toggleSelected(c.id)} />
+                            )}
+                            <button type="button" className="customer-card-name" onClick={() => openLedger(c)}>
+                              {name}
+                              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m9 6 6 6-6 6" /></svg>
+                            </button>
+                          </div>
+                          <div className="customer-card-meta">
+                            {c.customer_number && <span className="customer-card-number">{c.customer_number}</span>}
+                            {contact && contact !== name && <span>{contact}</span>}
+                            {c.is_hidden && wholesale && <span className="customer-card-flag">Hidden</span>}
+                            {c.stage_paused && !wholesale && <span className="customer-card-flag">Paused</span>}
+                          </div>
+                          <dl className="customer-card-facts">
+                            <div>
+                              <dt>Balance</dt>
+                              <dd className={balance > 0 ? 'customer-balance-due' : balance < 0 ? 'customer-balance-credit' : undefined}>
+                                {balance < 0 ? `${tzs(Math.abs(balance))} CR` : tzs(balance)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>{wholesale ? 'Payment terms' : 'Last purchase'}</dt>
+                              <dd>{wholesale ? creditPeriodLabel(c) : c.last_purchase_date || '—'}</dd>
+                            </div>
+                          </dl>
+                          <div className="customer-card-actions">
+                            {c.whatsapp && (
+                              <button type="button" className="btn btn-ghost customer-whatsapp" onClick={() => setWaCustomer(c)}>
+                                <Ic n="wa" s={14} /> WhatsApp
+                              </button>
+                            )}
+                            {canEditFor(c) && (
+                              <button type="button" className="btn btn-ghost" onClick={() => openEdit(c)}>
+                                <Ic n="edit" s={14} /> Edit
+                              </button>
+                            )}
+                            <details className="customer-card-more">
+                              <summary aria-label={`More details and actions for ${name}`}>More</summary>
+                              <div className="customer-card-more-content">
+                                <dl className="customer-card-facts">
+                                  {c.segment && <div><dt>Segment</dt><dd>{c.segment}</dd></div>}
+                                  {wholesale ? (
+                                    <>
+                                      <div><dt>Credit limit</dt><dd>{c.credit_limit > 0 ? tzs(c.credit_limit) : 'Unlimited'}</dd></div>
+                                      <div><dt>Last purchase</dt><dd>{c.last_purchase_date || '—'}</dd></div>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <div><dt>Life stage</dt><dd>{c.life_stage ? LIFE_STAGE_LABELS[c.life_stage] : 'Unclassified'}</dd></div>
+                                      <div><dt>Crown points</dt><dd>{(c.crown_points || 0).toLocaleString()}</dd></div>
+                                    </>
+                                  )}
+                                  {c.whatsapp && <div><dt>WhatsApp number</dt><dd>{c.whatsapp}</dd></div>}
+                                </dl>
+                                {wholesale && (canEditCustomers || canDeleteCustomers) && (
+                                  <div className="customer-card-management">
+                                    {canEditCustomers && <button type="button" className="btn btn-ghost" onClick={() => toggleHidden(c)}>
+                                      {c.is_hidden ? 'Restore to pickers' : 'Hide from pickers'}
+                                    </button>}
+                                    {canDeleteCustomers && <button type="button" className="btn btn-ghost customer-balance-due" onClick={() => deleteCustomer(c)}>
+                                      Delete
+                                    </button>}
+                                  </div>
+                                )}
+                              </div>
+                            </details>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </>
+              ) : (
               <table>
                 <thead>
                   <tr>
@@ -1521,7 +1648,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                       <th style={{ width: 30 }}>
                         <input
                           type="checkbox"
-                          checked={sorted.length > 0 && sorted.every(c => c.id && selectedIds.has(c.id))}
+                          checked={allVisibleSelected}
                           onChange={() => toggleAllVisible(sorted.map(c => c.id).filter(Boolean) as string[])}
                           onClick={e => e.stopPropagation()}
                           title="Select all visible"
@@ -1626,15 +1753,17 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                       </td>
                     </tr>
                   ))}
-                  {hiddenCount > 0 && (
-                    <tr ref={sentinelRef}>
-                      <td colSpan={12} style={{ textAlign:'center', padding:'14px 0', fontSize:11, color:'var(--text3)' }}>
-                        Showing {visible.length} of {sorted.length} — scroll for more
-                      </td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
+              )}
+              {hiddenCount > 0 && (
+                <div ref={sentinelRef} className="customer-load-more">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setWindowSize(size => size + WINDOW_STEP)}>
+                    Show more
+                  </button>
+                  <span>{visible.length} of {sorted.length} shown</span>
+                </div>
+              )}
             </div>
           )}
         </div>
