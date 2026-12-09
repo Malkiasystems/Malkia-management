@@ -117,7 +117,7 @@ export function useTableSort<Row>(
 
   const clearSort = useCallback(() => setSortSpecs([]), [])
 
-  return { sorted, sortSpecs, onHeaderClick, getSortIndex, getSortDir, clearSort }
+  return { sorted, sortSpecs, setSortSpecs, onHeaderClick, getSortIndex, getSortDir, clearSort }
 }
 
 // ─── helpers ────────────────────────────────────────────────────────────────
