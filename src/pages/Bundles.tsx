@@ -69,7 +69,7 @@ export default function Bundles(_props: Props) {
       {tab === 'bundles' && (<>
         {loading ? <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text3)' }}>Loading...</div>
         : bundles.length === 0 ? <div style={{ textAlign: 'center', padding: '60px 0' }}><div style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>No bundles yet</div><div style={{ fontSize: 13, color: 'var(--text3)', marginBottom: 20 }}>Create product bundles to upsell customers at checkout.</div><button className="btn btn-primary" onClick={openNew}>+ Create First Bundle</button></div>
-        : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>{bundles.map(b => {
+        : <div className="mobile-stack-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>{bundles.map(b => {
           const sv = b.individual_total - b.bundle_price; const svPct = b.individual_total > 0 ? Math.round((sv / b.individual_total) * 100) : 0
           return (<div key={b.id} className="card" style={{ borderLeft: `3px solid ${b.is_active ? 'var(--green)' : 'var(--text3)'}`, opacity: b.is_active ? 1 : 0.6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>

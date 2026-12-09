@@ -254,7 +254,7 @@ export default function CashCustomerDetailView({
       </div>
 
       {/* KPI strip */}
-      <div style={{ background: 'linear-gradient(135deg,rgba(10,10,10,1) 0%,rgba(25,25,25,1) 100%)', border: '1px solid rgba(255,255,255,.06)', borderRadius: 14, padding: '18px 24px', marginBottom: 20, display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 16 }}>
+      <div className="mobile-metric-grid" style={{ background: 'linear-gradient(135deg,rgba(10,10,10,1) 0%,rgba(25,25,25,1) 100%)', border: '1px solid rgba(255,255,255,.06)', borderRadius: 14, padding: '18px 24px', marginBottom: 20, display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 16 }}>
         {kpis.map(item => (
           <div key={item.label}>
             <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: '#666', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }}>{item.label}</div>

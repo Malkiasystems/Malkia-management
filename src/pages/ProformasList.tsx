@@ -419,7 +419,7 @@ export default function ProformasList({ onNav, onEdit }: Props) {
       </div>
 
       {/* Stats strip */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
+      <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
         {[
           { label: 'Active Value', val: `TZS ${stats.activeValue.toLocaleString()}`, color: '#22c55e', hint: `${stats.active} open` },
           { label: 'Converted Value', val: `TZS ${stats.convertedValue.toLocaleString()}`, color: '#3b82f6', hint: `${stats.converted} closed-won` },

@@ -362,7 +362,7 @@ export default function InternalUseReport({ onNav }: Props) {
         </div>
 
         {/* KPI strip */}
-        <div className="kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 18 }}>
+        <div className="kpi-grid mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 18 }}>
           {[
             { label: 'Total Value Consumed', val: tzs(totalValue), color: 'var(--accent)' },
             { label: 'Total Units', val: totalQty.toLocaleString(), color: 'var(--text)' },

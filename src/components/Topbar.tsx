@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
+import MobileDisclosure from './MobileDisclosure'
 import type { Page } from '../lib/types'
 import { canAccessPage, useAuth } from '../lib/useAuth'
 import { supabase } from '../lib/supabase'
@@ -10,6 +12,7 @@ interface Props {
   onNav: (p: Page) => void
   onBack: () => void
   canGoBack: boolean
+  inboxAlert?: ReactNode
 }
 
 // Where each voucher type opens when picked from search.
@@ -59,7 +62,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
   return <>{text.slice(0, i)}<span style={{ color: 'var(--accent)' }}>{text.slice(i, i + q.length)}</span>{text.slice(i + q.length)}</>
 }
 
-export default function Topbar({ breadcrumb, onNav, onBack, canGoBack }: Props) {
+export default function Topbar({ breadcrumb, onNav, onBack, canGoBack, inboxAlert }: Props) {
   const { user, permissions, signOut } = useAuth()
   const [showPwd, setShowPwd] = useState(false)
   const [curPwd, setCurPwd] = useState('')
@@ -291,18 +294,18 @@ export default function Topbar({ breadcrumb, onNav, onBack, canGoBack }: Props) 
 
   return (
     <div style={styles.topbar} className="app-topbar">
-      <div style={styles.left}>
-        <div style={styles.logo} onClick={() => onNav('dashboard')}>
+      <div style={styles.left} className="tb-left">
+        <div style={styles.logo} className="tb-logo" onClick={() => onNav('dashboard')}>
           <img src="/tarakimu-logo.png" width={28} height={28} alt="" />
           <span style={styles.logoText}>Tarakimu</span>
         </div>
 
         {canGoBack && (
-          <button style={styles.backBtn} onClick={onBack}>
+          <button className="tb-back" aria-label="Back" style={styles.backBtn} onClick={onBack}>
             <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
               <path d="M19 12H5M12 19l-7-7 7-7"/>
             </svg>
-            Back
+            <span>Back</span>
           </button>
         )}
 
@@ -396,10 +399,11 @@ export default function Topbar({ breadcrumb, onNav, onBack, canGoBack }: Props) 
             payment bell (ApprovalBell): payments waiting for approval are one of
             the kinds it shows, to the same people, opening the same page. */}
         <NotificationBell onNav={onNav} />
+        {inboxAlert}
         <div style={styles.fyBadge} className="tb-fy">FY 2025-26</div>
         
         <div style={styles.userSection}>
-          <div style={styles.avatar}>
+          <div className="tb-avatar" style={styles.avatar}>
             {user?.initials || 'U'}
           </div>
           <div style={styles.userInfo} className="tb-userinfo">
@@ -408,18 +412,22 @@ export default function Topbar({ breadcrumb, onNav, onBack, canGoBack }: Props) 
               {user?.is_approver ? 'Approver' : 'Team Member'}
             </div>
           </div>
-          <button style={styles.logoutBtn} onClick={() => { setShowPwd(true); setPwdMsg(null); setCurPwd(''); setNewPwd(''); setConfPwd(''); loadLogins() }} title="My account">
-            <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-              <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-            </svg>
-          </button>
-          <button style={styles.logoutBtn} onClick={handleLogout} title="Sign out">
-            <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-              <polyline points="16 17 21 12 16 7"/>
-              <line x1="21" y1="12" x2="9" y2="12"/>
-            </svg>
-          </button>
+          <MobileDisclosure label="Account" className="mobile-account-disclosure">
+            <button style={styles.logoutBtn} onClick={() => { setShowPwd(true); setPwdMsg(null); setCurPwd(''); setNewPwd(''); setConfPwd(''); loadLogins() }} title="My account">
+              <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+              <span className="mobile-account-label">My account</span>
+            </button>
+            <button style={styles.logoutBtn} onClick={handleLogout} title="Sign out">
+              <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                <polyline points="16 17 21 12 16 7"/>
+                <line x1="21" y1="12" x2="9" y2="12"/>
+              </svg>
+              <span className="mobile-account-label">Sign out</span>
+            </button>
+          </MobileDisclosure>
         </div>
       </div>
 

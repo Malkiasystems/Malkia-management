@@ -1,3 +1,4 @@
+import MobileDisclosure from '../components/MobileDisclosure'
 import { useState, useEffect } from 'react'
 import { fmtDualQty } from '../lib/uom'
 import { supabase } from '../lib/supabase'
@@ -616,7 +617,7 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
         </div>
 
         {/* Product summary banner */}
-        <div style={{ background: 'linear-gradient(135deg, rgba(10,10,10,1) 0%, rgba(25,25,25,1) 100%)', border: '1px solid rgba(255,255,255,.06)', borderRadius: 14, padding: '18px 24px', marginBottom: 20, display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16 }}>
+        <div className="mobile-metric-grid" style={{ background: 'linear-gradient(135deg, rgba(10,10,10,1) 0%, rgba(25,25,25,1) 100%)', border: '1px solid rgba(255,255,255,.06)', borderRadius: 14, padding: '18px 24px', marginBottom: 20, display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16 }}>
           {[
             { label: 'On Hand', val: p.units_per_carton ? fmtDualQty(p.qty_on_hand, p.units_per_carton) : `${p.qty_on_hand} ${p.unit}s`, color: p.qty_on_hand === 0 ? 'var(--red)' : p.qty_on_hand <= p.reorder_point ? 'var(--yellow)' : 'var(--green)' },
             { label: 'Cost Price', val: tzs(p.cost_price), color: 'var(--text)' },
@@ -632,7 +633,7 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
         </div>
 
         {/* Period summary */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
+        <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
           <div className="stat-card green"><div className="stat-label">Total In</div><div className="stat-value">{totalIn}</div><div className="stat-change">{filteredLedger.filter(e=>(e.qty||0)>0).length} entries</div></div>
           <div className="stat-card red"><div className="stat-label">Total Out</div><div className="stat-value">{totalOut}</div><div className="stat-change">{filteredLedger.filter(e=>(e.qty||0)<0).length} entries</div></div>
           <div className="stat-card blue"><div className="stat-label">Net Movement</div><div className="stat-value">{totalIn - totalOut}</div><div className="stat-change">units</div></div>
@@ -717,59 +718,63 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
           <div className="page-sub">{products.length} products · {locations.length} locations · <span className="sync-dot"></span> Live{totalInTransit > 0 && (<span style={{ color: 'var(--blue, #3d8bff)', fontWeight: 700 }}> · ⇄ {totalInTransit} in transit ({inTransitCount} transfer{inTransitCount === 1 ? '' : 's'})</span>)}</div>
         </div>
         <div className="page-actions">
-          <button className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={loadProducts}><Ic n="refresh" /> Refresh</button>
-          <button
-            className="btn btn-ghost btn-sm"
-            style={{ display:'flex',alignItems:'center',gap:6 }}
-            onClick={exportPDF}
-            disabled={filtered.length === 0}
-            title={filtered.length === 0 ? 'No items in the current filter' : 'Open print dialog — choose Save as PDF or send to printer'}
-          >
-            <Ic n="printer" /> Print Stock Summary
-          </button>
-          <button
-            className="btn btn-ghost btn-sm"
-            style={{ display:'flex',alignItems:'center',gap:6 }}
-            onClick={() => {
-              // ALL active products, deliberately ignoring the on-screen
-              // filters: a physical count sheet that silently reflected a
-              // category filter would look complete and be missing half
-              // the store. The Print Stock Summary button above is the
-              // one that follows filters.
-              exportStockCountSheet(
-                products.map(p => ({ sku: p.sku, name: p.name, category: p.category, unit: p.unit })),
-                locations.map(l => ({ code: l.code, name: l.name })),
-                { generatedBy: user?.full_name || user?.email || undefined },
-              )
-            }}
-            disabled={products.length === 0}
-            title="Print a blank physical count sheet — every active item, one write-in box per location"
-          >
-            <Ic n="sheet" /> Count Sheet
-          </button>
+          <MobileDisclosure label="More actions" className="mobile-actions-disclosure">
+            <button className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={loadProducts}><Ic n="refresh" /> Refresh</button>
+            <button
+              className="btn btn-ghost btn-sm"
+              style={{ display:'flex',alignItems:'center',gap:6 }}
+              onClick={exportPDF}
+              disabled={filtered.length === 0}
+              title={filtered.length === 0 ? 'No items in the current filter' : 'Open print dialog — choose Save as PDF or send to printer'}
+            >
+              <Ic n="printer" /> Print Stock Summary
+            </button>
+            <button
+              className="btn btn-ghost btn-sm"
+              style={{ display:'flex',alignItems:'center',gap:6 }}
+              onClick={() => {
+                // ALL active products, deliberately ignoring the on-screen
+                // filters: a physical count sheet that silently reflected a
+                // category filter would look complete and be missing half
+                // the store. The Print Stock Summary button above is the
+                // one that follows filters.
+                exportStockCountSheet(
+                  products.map(p => ({ sku: p.sku, name: p.name, category: p.category, unit: p.unit })),
+                  locations.map(l => ({ code: l.code, name: l.name })),
+                  { generatedBy: user?.full_name || user?.email || undefined },
+                )
+              }}
+              disabled={products.length === 0}
+              title="Print a blank physical count sheet — every active item, one write-in box per location"
+            >
+              <Ic n="sheet" /> Count Sheet
+            </button>
+          </MobileDisclosure>
           <button className="btn btn-primary btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={openAdd}><Ic n="plus" s={13} /> Add Product</button>
         </div>
       </div>
 
       {/* SHORTCUTS */}
       {onNav && (
-        <div className="shortcut-bar">
-          {[
-            { icon: 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-8 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', label: 'Cash Sale', page: 'cash-sale' as Page },
-            { icon: 'M1 3h15v13H1zM16 8h7v13H8v-5', label: 'GRN', page: 'grn' as Page },
-            { icon: 'M18 20V10M12 20V4M6 20v-6', label: 'Stock Valuation', page: 'stock-valuation' as Page },
-            { icon: 'M7 16V4 M3 8l4-4 4 4 M17 8v12 M21 16l-4 4-4-4', label: 'Pending Transfers', page: 'stock-transfer-approvals' as Page },
-            { icon: 'M1 3h13v13H1z M14 8h4l3 3v5h-7 M5.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', label: 'Dispatch', page: 'dispatch' as Page },
-            { icon: 'M12 3v18M3 12h18 M5 8l3 4-3 4 M19 8l-3 4 3 4', label: 'Stock Adjustment', page: 'stock-adjustment' as Page },
-            { icon: 'M2 20h20 M5 20V9l7-6 7 6v11 M10 20v-6h4v6', label: 'Import Order', page: 'import-order' as Page },
-          ].map((s, i) => (
-            <button key={i} className="shortcut-btn" onClick={() => onNav(s.page)}>
-              <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}><path d={s.icon}/></svg>
-              {s.label}
-              <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-          ))}
-        </div>
+        <MobileDisclosure label="Shortcuts">
+          <div className="shortcut-bar">
+            {[
+              { icon: 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-8 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', label: 'Cash Sale', page: 'cash-sale' as Page },
+              { icon: 'M1 3h15v13H1zM16 8h7v13H8v-5', label: 'GRN', page: 'grn' as Page },
+              { icon: 'M18 20V10M12 20V4M6 20v-6', label: 'Stock Valuation', page: 'stock-valuation' as Page },
+              { icon: 'M7 16V4 M3 8l4-4 4 4 M17 8v12 M21 16l-4 4-4-4', label: 'Pending Transfers', page: 'stock-transfer-approvals' as Page },
+              { icon: 'M1 3h13v13H1z M14 8h4l3 3v5h-7 M5.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M17.5 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', label: 'Dispatch', page: 'dispatch' as Page },
+              { icon: 'M12 3v18M3 12h18 M5 8l3 4-3 4 M19 8l-3 4 3 4', label: 'Stock Adjustment', page: 'stock-adjustment' as Page },
+              { icon: 'M2 20h20 M5 20V9l7-6 7 6v11 M10 20v-6h4v6', label: 'Import Order', page: 'import-order' as Page },
+            ].map((s, i) => (
+              <button key={i} className="shortcut-btn" onClick={() => onNav(s.page)}>
+                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}><path d={s.icon}/></svg>
+                {s.label}
+                <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            ))}
+          </div>
+        </MobileDisclosure>
       )}
 
       {/* Stats */}

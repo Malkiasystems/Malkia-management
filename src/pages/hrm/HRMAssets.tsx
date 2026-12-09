@@ -168,7 +168,7 @@ export default function HRMAssets({ onNav: _onNav, hrmMode = 'company', linkedEm
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 12, marginBottom: 18 }}>
+      <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 12, marginBottom: 18 }}>
         <div className="card" style={{ padding: 14, textAlign: 'center', borderLeft: '3px solid #6366f1' }}><div style={{ fontSize: 22, fontWeight: 900, color: '#6366f1' }}>{assets.length}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Total Assets</div></div>
         <div className="card" style={{ padding: 14, textAlign: 'center', borderLeft: '3px solid #22c55e' }}><div style={{ fontSize: 22, fontWeight: 900, color: '#22c55e' }}>{assignedCount}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Assigned</div></div>
         <div className="card" style={{ padding: 14, textAlign: 'center', borderLeft: '3px solid #f59e0b' }}><div style={{ fontSize: 22, fontWeight: 900, color: '#f59e0b' }}>{poolCount}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Pool / Returned</div></div>

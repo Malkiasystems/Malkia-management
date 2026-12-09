@@ -1,0 +1,135 @@
+.si-2pane {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(310px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.si-selected-customer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+
+.si-customer-credit { min-width: 200px; text-align: right; }
+.si-credit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin-bottom: 8px;
+}
+.si-customer-notice svg { flex: 0 0 auto; }
+
+.si-fields { display: grid; gap: 10px; }
+.si-terms-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); margin-bottom: 10px; }
+.si-extra-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; }
+.si-payment-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 124px), 1fr)); }
+.si-fields .form-input { min-width: 0; max-width: 100%; }
+
+.si-more-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 2px;
+  margin-top: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.si-line-amounts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 10px;
+  margin-top: 10px;
+}
+.si-line-total {
+  align-self: end;
+  padding-bottom: 8px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.si-review { margin-bottom: 100px; }
+.si-post-bar {
+  position: fixed;
+  inset: auto 0 0 var(--sidebar-w, 240px);
+  z-index: 30;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 24px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, .25);
+}
+.si-post-summary, .si-post-action { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.si-post-summary { gap: 14px; }
+.si-post-divider { flex: 0 0 1px; height: 36px; background: var(--border); }
+.si-post-status { min-width: 0; font-size: 11px; color: var(--text3); }
+
+@media (max-width: 1000px) {
+  .si-2pane { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+
+@media (max-width: 768px) {
+  .sales-invoice-page .card { padding: 14px; overflow-wrap: anywhere; }
+  .sales-invoice-page .page-actions { display: flex; width: 100%; gap: 10px; }
+  .sales-invoice-page .page-actions > .btn {
+    flex: 1 1 0;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .sales-invoice-page .voucher-journal { display: block !important; line-height: 1.55; }
+  .sales-invoice-page .voucher-journal > span { white-space: nowrap; }
+  .sales-invoice-page .si-2pane .form-input {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    font-size: 16px !important;
+  }
+  .si-customer-title { flex-wrap: wrap; }
+  .si-selected-customer { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .si-customer-credit { min-width: 0; text-align: start; }
+  .si-terms-fields, .si-extra-fields, .si-payment-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sales-invoice-page input[type=date]::-webkit-date-and-time-value {
+    text-align: start;
+    min-height: 1.2em;
+  }
+  .si-more-options { min-height: 44px; }
+  .si-line-amounts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .si-line-equals { display: none; }
+  .si-line-total { padding-bottom: 0; }
+  .si-review-total { flex-wrap: wrap; column-gap: 12px; }
+  .si-review { margin-bottom: 12px; }
+
+  .si-post-bar {
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--rl);
+    box-shadow: none;
+  }
+  .si-post-summary { flex-wrap: wrap; gap: 8px 14px; overflow-wrap: anywhere; }
+  .si-post-divider { display: none; }
+  .si-post-status { flex: 0 0 100%; }
+  .si-post-action > button { width: 100%; min-height: 44px; justify-content: center; }
+}

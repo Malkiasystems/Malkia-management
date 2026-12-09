@@ -163,7 +163,7 @@ export default function AuditTrail({ onNav: _onNav }: Props) {
 
       {/* Table */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '160px 90px 1fr 160px 40px', gap: 0, fontSize: 10, fontFamily: 'var(--mono)', textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--text3)', padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
+        <div className="mobile-line-heading" style={{ display: 'grid', gridTemplateColumns: '160px 90px 1fr 160px 40px', gap: 0, fontSize: 10, fontFamily: 'var(--mono)', textTransform: 'uppercase', letterSpacing: 0.5, color: 'var(--text3)', padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
           <div>When</div><div>Action</div><div>What</div><div>Who</div><div></div>
         </div>
 
@@ -180,7 +180,7 @@ export default function AuditTrail({ onNav: _onNav }: Props) {
           const snap = r.action === 'DELETE' ? r.old_data : r.new_data
           return (
             <div key={r.id} style={{ borderBottom: '1px solid var(--border)' }}>
-              <div
+              <div className="mobile-audit-row"
                 onClick={() => setExpanded(isOpen ? null : r.id)}
                 style={{ display: 'grid', gridTemplateColumns: '160px 90px 1fr 160px 40px', gap: 0, padding: '10px 14px', cursor: 'pointer', alignItems: 'center', background: isOpen ? 'var(--surface2)' : 'transparent' }}>
                 <div style={{ fontSize: 12, color: 'var(--text2)' }}>{new Date(r.changed_at).toLocaleString()}</div>
@@ -206,7 +206,7 @@ export default function AuditTrail({ onNav: _onNav }: Props) {
                     diffs.length === 0 ? (
                       <div style={{ color: 'var(--text3)' }}>No visible field changes (timestamps only).</div>
                     ) : (
-                      <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr 1fr', gap: 6 }}>
+                      <div className="mobile-audit-changes" style={{ display: 'grid', gridTemplateColumns: '160px 1fr 1fr', gap: 6 }}>
                         <div style={{ fontWeight: 700, color: 'var(--text3)', fontSize: 10, textTransform: 'uppercase' }}>Field</div>
                         <div style={{ fontWeight: 700, color: 'var(--text3)', fontSize: 10, textTransform: 'uppercase' }}>From</div>
                         <div style={{ fontWeight: 700, color: 'var(--text3)', fontSize: 10, textTransform: 'uppercase' }}>To</div>
@@ -216,7 +216,7 @@ export default function AuditTrail({ onNav: _onNav }: Props) {
                       </div>
                     )
                   ) : (
-                    <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: 6 }}>
+                    <div className="mobile-audit-snapshot" style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: 6 }}>
                       {snap && Object.entries(snap)
                         .filter(([k]) => !HIDE_KEYS.has(k))
                         .map(([k, v]) => <Row2 key={k} a={k} b={fmtVal(v)} />)}

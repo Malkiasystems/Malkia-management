@@ -249,7 +249,7 @@ export default function CRMCommandCenter({ onNav, onOpenCustomer }: Props) {
       </div>
 
       {/* ─── KPI Strip ─────────────────────────────────────────────── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
+      <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
         <Kpi label="Active mamas" value={kpis.active_mamas.toString()} hint="classified, not paused" />
         <Kpi label="Just graduated" value={kpis.just_graduated.toString()} hint="last 7 days" accent="#5EA8A2" />
         <Kpi label="Needs classifying" value={kpis.unclassified.toString()} hint="2+ visits, no stage" accent="#a78bfa" />

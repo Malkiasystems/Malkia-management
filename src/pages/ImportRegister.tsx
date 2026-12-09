@@ -690,7 +690,7 @@ export default function ImportRegister({ onNav }: Props) {
 
       {/* Filters */}
       <div className="card" style={{ marginBottom: 20, padding: '14px 16px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr) auto', gap: 10, alignItems: 'end' }}>
+        <div className="mobile-stack-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr) auto', gap: 10, alignItems: 'end' }}>
           <div>
             <div style={{ fontSize: 10, color: 'var(--text3)', marginBottom: 4, fontFamily: 'var(--mono)', textTransform: 'uppercase' }}>From</div>
             <input type="date" className="form-input" value={filterFrom} onChange={e => setFilterFrom(e.target.value)} style={{ fontSize: 12 }} />
@@ -742,7 +742,7 @@ export default function ImportRegister({ onNav }: Props) {
       {/* ═══ TAB: OVERVIEW ═══ */}
       {tab === 'overview' && (
         <>
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 20 }}>
+          <div className="grid mobile-metric-grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 20 }}>
             <div className="stat-card blue"><div className="stat-label">Active Orders</div><div className="stat-value" style={{ fontSize: 24 }}>{kpis.active}</div><div className="stat-change">Not closed/voided</div></div>
             <div className="stat-card amber"><div className="stat-label">In Transit (Value)</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(kpis.inTransitValue)}</div><div className="stat-change">Shipped, not received</div></div>
             <div className="stat-card red"><div className="stat-label">Outstanding to Suppliers</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(kpis.outstandingSuppliers)}</div><div className="stat-change">Unpaid balances</div></div>

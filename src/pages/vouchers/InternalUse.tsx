@@ -513,6 +513,7 @@ export default function InternalUse({ onNav }: Props) {
 
   return (
     <VoucherPage
+      mobilePostInBody
       title="Internal Use"
       icon="M20 7L9 18l-5-5"
       subtitle="Record products consumed internally — samples, own use, damage, training. Posts to the right expense account and deducts stock."
@@ -573,7 +574,7 @@ export default function InternalUse({ onNav }: Props) {
         <div style={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 }}>
           Category — what kind of internal use is this?
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
+        <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 8 }}>
           {CATEGORIES.map(cat => (
             <button key={cat.key} onClick={() => set('category', cat.key)}
               style={{
@@ -747,7 +748,7 @@ export default function InternalUse({ onNav }: Props) {
 
                 {/* Qty/cost/amount row only shown once a product is picked */}
                 {selectedProd && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto 1fr', gap: 10, marginTop: 10, alignItems: 'end' }}>
+                  <div className="mobile-line-grid internal-use-amounts" style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto 1fr', gap: 10, marginTop: 10, alignItems: 'end' }}>
                     <div>
                       <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', marginBottom: 4 }}>Qty</div>
                       <input type="number" className="form-input" min={1}
@@ -790,7 +791,7 @@ export default function InternalUse({ onNav }: Props) {
       </div>
 
       {/* ═══ 4. Notes + total ═══════════════════════════════════════════ */}
-      <div className="card" style={{ marginBottom: 100 /* room for sticky footer */ }}>
+      <div className="card voucher-review" style={{ marginBottom: 100 /* room for sticky footer */ }}>
         <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
           Notes {form.category === 'other' && <span style={{ color: 'var(--red)' }}>*</span>}
           <span style={{ color: 'var(--text3)', marginLeft: 6, textTransform: 'none', letterSpacing: 0 }}>
@@ -816,20 +817,20 @@ export default function InternalUse({ onNav }: Props) {
       </div>
 
       {/* ═══ Sticky footer ═══════════════════════════════════════════════ */}
-      <div style={{
+      <div className="voucher-post-bar" style={{
         position: 'fixed', bottom: 0, left: 'var(--sidebar-w, 240px)', right: 0,
         background: 'var(--surface)', borderTop: '1px solid var(--border)',
         padding: '12px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         gap: 16, zIndex: 30, boxShadow: '0 -8px 24px rgba(0,0,0,.25)',
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        <div className="voucher-post-summary" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <div>
             <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Total Cost</div>
             <div style={{ fontFamily: 'var(--mono)', fontSize: 20, fontWeight: 800, color: 'var(--accent)' }}>
               TZS {total.toLocaleString()}
             </div>
           </div>
-          <div style={{ width: 1, height: 36, background: 'var(--border)' }} />
+          <div className="voucher-post-divider" style={{ width: 1, height: 36, background: 'var(--border)' }} />
           <div style={{ fontSize: 11, color: 'var(--text3)' }}>
             {postDisabledReason ? (
               <span style={{ color: 'var(--yellow)' }}>⚠ {postDisabledReason}</span>

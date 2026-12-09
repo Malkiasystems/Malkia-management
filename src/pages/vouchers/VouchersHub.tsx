@@ -1,4 +1,5 @@
 import React from 'react'
+import MobileDisclosure from '../../components/MobileDisclosure'
 import type { Page } from '../../lib/types'
 
 interface Props { onNav: (p: Page) => void }
@@ -97,24 +98,26 @@ export default function VouchersHub({ onNav }: Props) {
           <div className="page-sub">Every voucher auto-creates a double-entry journal · Stock updates automatically</div>
         </div>
       </div>
-      {SECTIONS.map((section, si) => (
-        <div key={si} style={{ marginBottom: 32 }}>
-          <div className="section-label">
+      {SECTIONS.map(section => (
+        <section key={section.title} className="voucher-category" style={{ marginBottom: 32 }}>
+          <div className="section-label voucher-category-heading">
             <div className="section-bar"></div>
             <div className="section-title-txt">{section.title}</div>
             <div className="section-desc-txt">— {section.desc}</div>
           </div>
-          <div className="voucher-grid">
-            {section.items.map((item, ii) => (
-              <div key={ii} className="voucher-card" onClick={() => onNav(item.page)}>
-                <div className="voucher-card-icon" style={{ background: item.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><VIcon name={item.icon} color="currentColor" /></div>
-                <div className="voucher-card-name">{item.name}</div>
-                <div className="voucher-card-desc">{item.desc}</div>
-                <div className="voucher-card-action">Open {item.name} →</div>
-              </div>
-            ))}
-          </div>
-        </div>
+          <MobileDisclosure label={section.title}>
+            <div className="voucher-grid">
+              {section.items.map((item) => (
+                <button key={item.page} type="button" className="voucher-card" onClick={() => onNav(item.page)}>
+                  <span className="voucher-card-icon" style={{ background: item.color, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><VIcon name={item.icon} color="currentColor" /></span>
+                  <span className="voucher-card-name">{item.name}</span>
+                  <span className="voucher-card-desc">{item.desc}</span>
+                  <span className="voucher-card-action">Open {item.name} →</span>
+                </button>
+              ))}
+            </div>
+          </MobileDisclosure>
+        </section>
       ))}
     </div>
   )

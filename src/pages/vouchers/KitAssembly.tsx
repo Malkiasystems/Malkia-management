@@ -433,7 +433,7 @@ export default function KitAssembly({ onNav }: Props) {
             <button className="btn btn-primary" onClick={openNewRecipe}>+ Create First Recipe</button>
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
+          <div className="mobile-stack-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
             {kitIds.map(kitId => {
               const kit = prodById.get(kitId)!
               const rows = recipesByKit.get(kitId) || []
@@ -477,7 +477,7 @@ export default function KitAssembly({ onNav }: Props) {
 
       {/* ─── Recipe editor modal ─── */}
       {showRecipe && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+        <div className="voucher-modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, width: '94%', maxWidth: 640, maxHeight: '90vh', overflow: 'auto' }}>
             <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ fontFamily: 'var(--display)', fontSize: 17, fontWeight: 800 }}>{recipeKitId && recipesByKit.has(recipeKitId) ? 'Edit Recipe' : 'New Recipe'}</div>
@@ -493,12 +493,12 @@ export default function KitAssembly({ onNav }: Props) {
               <div>
                 <label style={{ fontSize: 11, color: 'var(--text3)', display: 'block', marginBottom: 8 }}>Components per ONE kit</label>
                 {recipeItems.map((item, i) => (
-                  <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 80px auto', gap: 6, marginBottom: 6, alignItems: 'center' }}>
-                    <select className="form-input" style={{ fontSize: 12 }} value={item.componentId} onChange={e => { const it = [...recipeItems]; it[i] = { ...it[i], componentId: e.target.value }; setRecipeItems(it) }}>
+                  <div className="mobile-line-grid" key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 80px auto', gap: 6, marginBottom: 6, alignItems: 'center' }}>
+                    <label className="mobile-voucher-field mobile-full-field"><span className="mobile-field-caption">Component</span><select className="form-input" style={{ fontSize: 12 }} value={item.componentId} onChange={e => { const it = [...recipeItems]; it[i] = { ...it[i], componentId: e.target.value }; setRecipeItems(it) }}>
                       <option value="">— Select component —</option>
                       {products.filter(p => p.id !== recipeKitId).map(p => <option key={p.id} value={p.id}>{p.name} (cost {tzs(p.cost_price)})</option>)}
-                    </select>
-                    <input type="number" className="form-input" style={{ textAlign: 'center', fontSize: 13, fontWeight: 700 }} min={0.01} step="any" value={item.qtyPer} onChange={e => { const it = [...recipeItems]; it[i] = { ...it[i], qtyPer: parseFloat(e.target.value) || 0 }; setRecipeItems(it) }} />
+                    </select></label>
+                    <label className="mobile-voucher-field"><span className="mobile-field-caption">Quantity</span><input type="number" className="form-input" style={{ textAlign: 'center', fontSize: 13, fontWeight: 700 }} min={0.01} step="any" value={item.qtyPer} onChange={e => { const it = [...recipeItems]; it[i] = { ...it[i], qtyPer: parseFloat(e.target.value) || 0 }; setRecipeItems(it) }} /></label>
                     {recipeItems.length > 1 ? <button onClick={() => setRecipeItems(recipeItems.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 16 }}>x</button> : <div />}
                   </div>
                 ))}
@@ -523,7 +523,7 @@ export default function KitAssembly({ onNav }: Props) {
 
       {/* ─── Kit product quick-create modal ─── */}
       {showQC && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+        <div className="voucher-modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, width: '94%', maxWidth: 520 }}>
             <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ fontFamily: 'var(--display)', fontSize: 17, fontWeight: 800 }}>New Kit Product</div>

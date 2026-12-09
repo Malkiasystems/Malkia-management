@@ -1,3 +1,4 @@
+import MobileDisclosure from '../components/MobileDisclosure'
 // ============================================================================
 // Dashboard.tsx
 // CEO dashboard shell. Decides what to show from the viewer's permission, then
@@ -97,23 +98,27 @@ export default function Dashboard({ onNav }: Props) {
           </div>
         </div>
         <div className="page-actions">
-          <button className="btn btn-ghost btn-sm" onClick={flipView} title={view === 'reel' ? 'Show every section at once' : 'Return to the rotating chapter view'}>
-            {view === 'reel' ? 'Grid view' : 'Reel view'}
-          </button>
-          <button className="btn btn-ghost btn-sm btn-spin-icon" onClick={reload} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Ic name="refresh" size={13} /> Refresh
-          </button>
-          <button className="btn btn-ghost btn-sm btn-nudge-icon" onClick={() => onNav('cash-sale')} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Ic name="till" size={13} /> New Cash Sale
-          </button>
+          <MobileDisclosure label="More actions" className="mobile-actions-disclosure">
+            <button className="btn btn-ghost btn-sm" onClick={flipView} title={view === 'reel' ? 'Show every section at once' : 'Return to the rotating chapter view'}>
+              {view === 'reel' ? 'Grid view' : 'Reel view'}
+            </button>
+            <button className="btn btn-ghost btn-sm btn-spin-icon" onClick={reload} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Ic name="refresh" size={13} /> Refresh
+            </button>
+            <button className="btn btn-ghost btn-sm btn-nudge-icon" onClick={() => onNav('cash-sale')} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Ic name="till" size={13} /> New Cash Sale
+            </button>
+          </MobileDisclosure>
           <button className="btn btn-primary btn-sm" onClick={() => onNav('vouchers')}>+ New Voucher</button>
         </div>
       </div>
 
       {/* Shortcuts sit between the greeting and the dashboard proper. */}
       <div className="dash-anim" style={{ '--d': 1 } as CSSProperties}>
-        <ShortcutTiles onNav={onNav} fin={data?.financial} ops={data?.operations}
-          canViewFinancials={canViewFinancials} userId={user?.id} />
+        <MobileDisclosure label="Dashboard shortcuts">
+          <ShortcutTiles onNav={onNav} fin={data?.financial} ops={data?.operations}
+            canViewFinancials={canViewFinancials} userId={user?.id} />
+        </MobileDisclosure>
       </div>
 
       {loading && <Skeleton />}

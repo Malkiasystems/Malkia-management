@@ -86,7 +86,7 @@ export default function HRMRecruitment({ onNav: _onNav, hrmMode: _hrmMode = 'com
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 12, marginBottom: 18 }}>
+      <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 12, marginBottom: 18 }}>
         <div className="card" style={{ padding: 12, textAlign: 'center', borderLeft: '3px solid #6366f1' }}><div style={{ fontSize: 20, fontWeight: 900, color: '#6366f1' }}>{openJobs.length}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Open Roles</div></div>
         <div className="card" style={{ padding: 12, textAlign: 'center', borderLeft: '3px solid #f59e0b' }}><div style={{ fontSize: 20, fontWeight: 900, color: '#f59e0b' }}>{applicants.length}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Total Applicants</div></div>
         <div className="card" style={{ padding: 12, textAlign: 'center', borderLeft: '3px solid #3b82f6' }}><div style={{ fontSize: 20, fontWeight: 900, color: '#3b82f6' }}>{stageCounts.interview || 0}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Interviews</div></div>

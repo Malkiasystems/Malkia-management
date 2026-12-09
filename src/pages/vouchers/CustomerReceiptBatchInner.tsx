@@ -407,7 +407,7 @@ export default function CustomerReceiptBatchInner({
       </div>
 
       {/* Summary strip */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 12 }}>
+      <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 12 }}>
         {[
           { label: 'Rows', val: rows.length },
           { label: 'Batch Total', val: tzs(batchTotal) },
@@ -478,7 +478,7 @@ export default function CustomerReceiptBatchInner({
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: 10, alignItems: 'start' }}>
+            <div className="mobile-stack-grid" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr', gap: 10, alignItems: 'start' }}>
               {/* Customer picker */}
               <div style={{ position: 'relative' }}>
                 <label className="form-label" style={{ fontSize: 10 }}>Customer</label>

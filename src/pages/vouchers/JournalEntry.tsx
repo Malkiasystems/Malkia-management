@@ -239,29 +239,29 @@ export default function JournalEntry({ onNav }: Props) {
             <b>Debit</b> = money or value coming <i>in</i> to an account (an asset going up, or a debt going down).&nbsp;
             <b>Credit</b> = money or value going <i>out</i> (an asset going down, or a debt going up). Every entry must have equal totals on both sides.
           </div>
-          <div className="table-wrap" style={{ marginBottom: 8 }}>
-            <table>
-              <thead><tr><th>Account</th><th>Description</th><th className="td-right" style={{ width: 150 }}>Debit (TZS)</th><th className="td-right" style={{ width: 150 }}>Credit (TZS)</th><th style={{ width: 40 }}></th></tr></thead>
-              <tbody>
+          <div className="table-wrap voucher-line-table" style={{ marginBottom: 8 }}>
+            <table role="table">
+              <thead role="rowgroup"><tr role="row"><th role="columnheader">Account</th><th role="columnheader">Description</th><th role="columnheader" className="td-right" style={{ width: 150 }}>Debit (TZS)</th><th role="columnheader" className="td-right" style={{ width: 150 }}>Credit (TZS)</th><th role="columnheader" style={{ width: 40 }}></th></tr></thead>
+              <tbody role="rowgroup">
                 {jLines.map((line, i) => (
-                  <tr key={i}>
-                    <td>
-                      <select className="form-input" style={{ fontSize: 12, padding: '6px 8px' }} value={line.account} onChange={e => updateLine(i, 'account', e.target.value)}>
+                  <tr role="row" key={i}>
+                    <td role="cell" data-mobile-label="Account" className="mobile-full-field">
+                      <select aria-label="Account" className="form-input" style={{ fontSize: 12, padding: '6px 8px' }} value={line.account} onChange={e => updateLine(i, 'account', e.target.value)}>
                         <option value="">— Select account —</option>
                         {accounts.map(a => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
                       </select>
                     </td>
-                    <td><input className="form-input" style={{ fontSize: 12, padding: '6px 8px' }} value={line.desc} onChange={e => updateLine(i, 'desc', e.target.value)} placeholder="Line description" /></td>
-                    <td><input type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)', color: 'var(--blue)' }} value={line.dr || ''} onChange={e => updateLine(i, 'dr', parseFloat(e.target.value) || 0)} placeholder="0" /></td>
-                    <td><input type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)', color: 'var(--red)' }} value={line.cr || ''} onChange={e => updateLine(i, 'cr', parseFloat(e.target.value) || 0)} placeholder="0" /></td>
-                    <td><button onClick={() => setJLines(jLines.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 14 }}>×</button></td>
+                    <td role="cell" data-mobile-label="Description" className="mobile-full-field"><input aria-label="Description" className="form-input" style={{ fontSize: 12, padding: '6px 8px' }} value={line.desc} onChange={e => updateLine(i, 'desc', e.target.value)} placeholder="Line description" /></td>
+                    <td role="cell" data-mobile-label="Debit (TZS)"><input aria-label="Debit (TZS)" type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)', color: 'var(--blue)' }} value={line.dr || ''} onChange={e => updateLine(i, 'dr', parseFloat(e.target.value) || 0)} placeholder="0" /></td>
+                    <td role="cell" data-mobile-label="Credit (TZS)"><input aria-label="Credit (TZS)" type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)', color: 'var(--red)' }} value={line.cr || ''} onChange={e => updateLine(i, 'cr', parseFloat(e.target.value) || 0)} placeholder="0" /></td>
+                    <td role="cell"><button aria-label="Remove line" onClick={() => setJLines(jLines.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 14 }}>×</button></td>
                   </tr>
                 ))}
-                <tr style={{ background: 'var(--surface2)', fontWeight: 700 }}>
-                  <td colSpan={2} style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--text3)', textTransform: 'uppercase', padding: '10px 14px' }}>TOTALS</td>
-                  <td style={{ textAlign: 'right', fontFamily: 'var(--mono)', color: 'var(--blue)', padding: '10px 14px' }}>{totalDr.toLocaleString()}</td>
-                  <td style={{ textAlign: 'right', fontFamily: 'var(--mono)', color: 'var(--red)', padding: '10px 14px' }}>{totalCr.toLocaleString()}</td>
-                  <td></td>
+                <tr role="row" style={{ background: 'var(--surface2)', fontWeight: 700 }}>
+                  <td role="cell" colSpan={2} className="mobile-full-field" style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--text3)', textTransform: 'uppercase', padding: '10px 14px' }}>TOTALS</td>
+                  <td role="cell" data-mobile-label="Debit total" style={{ textAlign: 'right', fontFamily: 'var(--mono)', color: 'var(--blue)', padding: '10px 14px' }}>{totalDr.toLocaleString()}</td>
+                  <td role="cell" data-mobile-label="Credit total" style={{ textAlign: 'right', fontFamily: 'var(--mono)', color: 'var(--red)', padding: '10px 14px' }}>{totalCr.toLocaleString()}</td>
+                  <td role="cell"></td>
                 </tr>
               </tbody>
             </table>

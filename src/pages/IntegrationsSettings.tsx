@@ -62,7 +62,7 @@ export default function IntegrationsSettings({ onNav }: Props) {
         title="Available Integrations"
         description="Live integrations are configured and sending data. Planned integrations show the roadmap."
       >
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 14 }}>
+        <div className="mobile-stack-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 14 }}>
           {integrations.map((i, idx) => {
             const interactive = i.status === 'live' && i.onClick
             return (

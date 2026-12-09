@@ -772,7 +772,7 @@ export default function WhatsAppInbox() {
 
   let lastDay = ''
   return (
-    <div style={{ flex: '1 1 0%', minHeight: 440, display: 'flex', flexDirection: 'column', background: t.bg, color: t.text }}>
+    <div className="wa-inbox-page" style={{ flex: '1 1 0%', minHeight: 440, display: 'flex', flexDirection: 'column', background: t.bg, color: t.text }}>
       <style>{PAGE_CSS}</style>
       {err && <div style={{ padding: '9px 18px', background: t.dangerBg, borderBottom: `1px solid ${t.dangerBorder}`, color: t.danger, fontSize: 13 }}>{err}</div>}
 
@@ -906,9 +906,9 @@ export default function WhatsAppInbox() {
         {/* -- conversation: a pop-up over the list, the same shape as New Cash Sale.
                Click outside, the X, or Escape closes it. -- */}
         {sel && (
-          <div onMouseDown={e => { if (e.target === e.currentTarget) closeChat() }}
+          <div className="wa-chat-overlay" onMouseDown={e => { if (e.target === e.currentTarget) closeChat() }}
             style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.78)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: 20, boxSizing: 'border-box' }}>
-            <div role="dialog" aria-modal="true" aria-label={`Chat with ${sel.name || sel.phone}`}
+            <div className="wa-chat-dialog" role="dialog" aria-modal="true" aria-label={`Chat with ${sel.name || sel.phone}`}
               style={{ width: '94%', maxWidth: 920, height: 'min(820px, 92vh)', background: t.bg, color: t.text, border: `1px solid ${t.border}`, borderRadius: 20,
                 overflow: 'hidden', display: 'flex', flexDirection: 'column', boxShadow: '0 30px 80px rgba(0,0,0,.55)' }}>
               <div style={{ padding: '10px 16px', borderBottom: `1px solid ${t.border}`, background: t.panel, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
