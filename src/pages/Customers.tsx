@@ -1,5 +1,5 @@
 import MobileDisclosure from '../components/MobileDisclosure'
-import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue, useId } from 'react'
 import { useSalespeople } from '../lib/useSalespeople'
 import { supabase } from '../lib/supabase'
 import { useInvoicePreview } from '../lib/useInvoicePreview'
@@ -213,6 +213,10 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   // than snapping to 'cash'.
   const isMobile = useIsMobile()
   const [selectingOnMobile, setSelectingOnMobile] = useState(false)
+  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false)
+  const [expandedCustomerKey, setExpandedCustomerKey] = useState<string | null>(null)
+  const customerOptionsId = useId()
+  const customerOptionsButton = useRef<HTMLButtonElement>(null)
   const [tab, setTabState] = useState<'cash'|'wholesale'>(initialTab || 'cash')
   // Total Past Due (Joe, 28 Sep): EXACT figure from open-item accounting —
   // customer_ledger_entries keeps remaining_amount per invoice, so this is
@@ -221,6 +225,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   const [pastDue, setPastDue] = useState<{ total: number; byCust: Record<string, number> }>({ total: 0, byCust: {} })
   const [overdueOnly, setOverdueOnly] = useState(false)
   const setTab = (t: 'cash'|'wholesale') => {
+    setExpandedCustomerKey(null)
     setTabState(t); onTabChange?.(t)
     // Refresh-proof: App seeds its state from this key on boot.
     try { localStorage.setItem('malkia.customers.tab', t) } catch { /* private mode */ }
@@ -1325,100 +1330,111 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   )
   const mobileSortValue = mobileSort ? `${mobileSort.key}:${mobileSort.direction}` : ''
   const allVisibleSelected = sorted.length > 0 && sorted.every(c => c.id && selectedIds.has(c.id))
+  const canAddContact = tab === 'cash' || canCreateCustomers
+  const addContactLabel = tab === 'cash' ? 'Add contact' : 'Add wholesale contact'
+  const refreshCustomers = () => { invalidateCustomerCache(); load({ force: true }) }
+  const accountSummary = (
+    <>
+      {onNav && (
+        <div className="shortcut-bar">
+          {[
+            { icon: 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-8 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', label: 'Cash Sale', page: 'cash-sale' as Page },
+            { icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8', label: 'Sales Invoice', page: 'sales-invoice' as Page },
+            // Receipt Voucher sits next to Sales Invoice because it's the
+            // counterpart: invoice creates AR, receipt settles it. Clerks
+            // looking at a customer with an open balance can jump straight
+            // here to take payment (single or batch mode).
+            { icon: 'M12 5v14M5 12h14', label: 'Receipt Voucher', page: 'cash-receipt' as Page },
+            { icon: 'M18 20V10M12 20V4M6 20v-6', label: 'AR Aging', page: 'ar-aging' as Page },
+            { icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', label: 'Sales Register', page: 'sales-register' as Page },
+            { icon: 'M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5', label: 'CRM Hub', page: 'crm-hub' as Page },
+          ].map((s, i) => (
+            <button key={i} className="shortcut-btn" onClick={() => onNav(s.page)}>
+              <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}><path d={s.icon}/></svg>
+              {s.label}
+              <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          ))}
+        </div>
+      )}
+      {/* Master account banner */}
+      <div className="customer-account-banner" style={{ background:'linear-gradient(135deg,rgba(133,194,190,.08) 0%,rgba(133,194,190,.04) 100%)',border:'1px solid rgba(133,194,190,.2)',borderRadius:12,padding:'14px 20px',marginBottom:20,display:'flex',justifyContent:'space-between',alignItems:'center' }}>
+        <div>
+          <div style={{ fontSize:10,fontFamily:'var(--mono)',color:'var(--text3)',textTransform:'uppercase',letterSpacing:1,marginBottom:4 }}>
+            {tab==='cash' ? 'Master AR Account' : 'AR — Wholesale Control Account'}
+          </div>
+          <div style={{ display:'flex',alignItems:'center',gap:10 }}>
+            <span style={{ fontFamily:'var(--mono)',fontSize:16,fontWeight:800,color:'var(--accent)',background:'var(--accent-dim)',padding:'3px 10px',borderRadius:6 }}>
+              {tab==='cash' ? 'DAR502' : '1050-WHL'}
+            </span>
+            <span style={{ fontFamily:'var(--display)',fontSize:15,fontWeight:700 }}>
+              {tab==='cash' ? 'Dar HQ Cash Sales' : 'Accounts Receivable — Wholesale'}
+            </span>
+          </div>
+        </div>
+        <div className="customer-account-metrics" style={{ display:'grid',gridTemplateColumns:`repeat(${tab==='wholesale'?4:3},1fr)`,gap:20,textAlign:'right' }}>
+          {[
+            { label:'Total Customers', val: customers.length },
+            { label:'Total AR Balance', val: tzs(totalBalance), color: totalBalance>0?'var(--red)':'var(--green)' },
+            tab==='wholesale'
+              // Honest label (Joe, 28 Sep): this is the SUM OF CREDIT LIMITS,
+              // the theoretical ceiling, not credit actually out with
+              // customers — that is the AR Balance beside it. Many limits
+              // are 1M defaults on wholesalers who pay cash, so this number
+              // must never be read as exposure.
+              ? { label:'Sum of Credit Limits', val: tzs(totalCredit), color:'var(--text3)' }
+              : { label:'With Balance', val: customers.filter(c=>(c.balance||0)>0).length },
+            ...(tab==='wholesale' ? [{
+              // Exact past-due money from open-item entries; click filters
+              // the list to only customers carrying it.
+              label: overdueOnly ? 'Past Due · filtering' : 'Total Past Due',
+              val: tzs(pastDue.total),
+              color: pastDue.total > 0 ? 'var(--red)' : 'var(--green)',
+              onClick: () => setOverdueOnly(o => !o),
+              active: overdueOnly,
+            }] : []),
+          ].map((item,i) => (
+            <div key={i}
+              onClick={(item as any).onClick}
+              title={(item as any).onClick ? 'Click to show only customers with past-due invoices' : undefined}
+              style={(item as any).onClick ? { cursor:'pointer', padding:'4px 8px', margin:'-4px -8px', borderRadius:8, background:(item as any).active ? 'rgba(214,84,60,.12)' : 'transparent', border:(item as any).active ? '1px solid var(--red)' : '1px solid transparent' } : undefined}>
+              <div style={{ fontSize:9,fontFamily:'var(--mono)',color:'var(--text3)',textTransform:'uppercase',marginBottom:4 }}>{item.label}</div>
+              <div style={{ fontFamily:'var(--mono)',fontSize:15,fontWeight:700,color:(item as any).color||'var(--text)' }}>{item.val}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
+  )
 
   return (
     <div className="page customer-directory">
-      <div className="page-header">
+      <div className="page-header customer-directory-heading">
         <div>
           <div className="page-title">Customers</div>
-          <div className="page-sub">AR · Retail contacts · Wholesale contacts · <span className="sync-dot"></span> Live</div>
+          {!isMobile && <div className="page-sub">AR · Retail contacts · Wholesale contacts · <span className="sync-dot"></span> Live</div>}
         </div>
-        <div className="page-actions">
-          {/* Refresh means refresh: bypass the cache, not re-serve it. Also
-              note the arrow — passing `load` directly handed React's click
-              event in as the options object. */}
-          <button className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={() => { invalidateCustomerCache(); load({ force: true }) }}><Ic n="refresh" /> Refresh</button>
-          {(tab === 'cash' || canCreateCustomers) ? (
-            <button className="btn btn-primary btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={openAdd}><Ic n="plus" s={13} /> Add {tab==='cash'?'Contact':'Wholesale Contact'}</button>
-          ) : (
-            <span style={{ fontSize: 11, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              Read-only · ask a manager to add wholesale customers
-            </span>
-          )}
-        </div>
-      </div>
-
-      <MobileDisclosure label={onNav ? 'Account & shortcuts' : 'Account summary'}>
-        {onNav && (
-          <div className="shortcut-bar">
-            {[
-              { icon: 'M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-8 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', label: 'Cash Sale', page: 'cash-sale' as Page },
-              { icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8', label: 'Sales Invoice', page: 'sales-invoice' as Page },
-              // Receipt Voucher sits next to Sales Invoice because it's the
-              // counterpart: invoice creates AR, receipt settles it. Clerks
-              // looking at a customer with an open balance can jump straight
-              // here to take payment (single or batch mode).
-              { icon: 'M12 5v14M5 12h14', label: 'Receipt Voucher', page: 'cash-receipt' as Page },
-              { icon: 'M18 20V10M12 20V4M6 20v-6', label: 'AR Aging', page: 'ar-aging' as Page },
-              { icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', label: 'Sales Register', page: 'sales-register' as Page },
-              { icon: 'M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5', label: 'CRM Hub', page: 'crm-hub' as Page },
-            ].map((s, i) => (
-              <button key={i} className="shortcut-btn" onClick={() => onNav(s.page)}>
-                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}><path d={s.icon}/></svg>
-                {s.label}
-                <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-              </button>
-            ))}
+        {isMobile ? (
+          canAddContact && (
+            <button type="button" className="btn btn-primary customer-add" aria-label={addContactLabel} onClick={openAdd}>
+              <Ic n="plus" s={16} /> Add
+            </button>
+          )
+        ) : (
+          <div className="page-actions">
+            <button className="btn btn-ghost btn-sm" onClick={refreshCustomers}><Ic n="refresh" /> Refresh</button>
+            {canAddContact ? (
+              <button className="btn btn-primary btn-sm" onClick={openAdd}><Ic n="plus" s={13} /> Add {tab === 'cash' ? 'Contact' : 'Wholesale Contact'}</button>
+            ) : (
+              <span style={{ fontSize: 11, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                Read-only · ask a manager to add wholesale customers
+              </span>
+            )}
           </div>
         )}
-        {/* Master account banner */}
-        <div className="customer-account-banner" style={{ background:'linear-gradient(135deg,rgba(133,194,190,.08) 0%,rgba(133,194,190,.04) 100%)',border:'1px solid rgba(133,194,190,.2)',borderRadius:12,padding:'14px 20px',marginBottom:20,display:'flex',justifyContent:'space-between',alignItems:'center' }}>
-          <div>
-            <div style={{ fontSize:10,fontFamily:'var(--mono)',color:'var(--text3)',textTransform:'uppercase',letterSpacing:1,marginBottom:4 }}>
-              {tab==='cash' ? 'Master AR Account' : 'AR — Wholesale Control Account'}
-            </div>
-            <div style={{ display:'flex',alignItems:'center',gap:10 }}>
-              <span style={{ fontFamily:'var(--mono)',fontSize:16,fontWeight:800,color:'var(--accent)',background:'var(--accent-dim)',padding:'3px 10px',borderRadius:6 }}>
-                {tab==='cash' ? 'DAR502' : '1050-WHL'}
-              </span>
-              <span style={{ fontFamily:'var(--display)',fontSize:15,fontWeight:700 }}>
-                {tab==='cash' ? 'Dar HQ Cash Sales' : 'Accounts Receivable — Wholesale'}
-              </span>
-            </div>
-          </div>
-          <div className="customer-account-metrics" style={{ display:'grid',gridTemplateColumns:`repeat(${tab==='wholesale'?4:3},1fr)`,gap:20,textAlign:'right' }}>
-            {[
-              { label:'Total Customers', val: customers.length },
-              { label:'Total AR Balance', val: tzs(totalBalance), color: totalBalance>0?'var(--red)':'var(--green)' },
-              tab==='wholesale'
-                // Honest label (Joe, 28 Sep): this is the SUM OF CREDIT LIMITS,
-                // the theoretical ceiling, not credit actually out with
-                // customers — that is the AR Balance beside it. Many limits
-                // are 1M defaults on wholesalers who pay cash, so this number
-                // must never be read as exposure.
-                ? { label:'Sum of Credit Limits', val: tzs(totalCredit), color:'var(--text3)' }
-                : { label:'With Balance', val: customers.filter(c=>(c.balance||0)>0).length },
-              ...(tab==='wholesale' ? [{
-                // Exact past-due money from open-item entries; click filters
-                // the list to only customers carrying it.
-                label: overdueOnly ? 'Past Due · filtering' : 'Total Past Due',
-                val: tzs(pastDue.total),
-                color: pastDue.total > 0 ? 'var(--red)' : 'var(--green)',
-                onClick: () => setOverdueOnly(o => !o),
-                active: overdueOnly,
-              }] : []),
-            ].map((item,i) => (
-              <div key={i}
-                onClick={(item as any).onClick}
-                title={(item as any).onClick ? 'Click to show only customers with past-due invoices' : undefined}
-                style={(item as any).onClick ? { cursor:'pointer', padding:'4px 8px', margin:'-4px -8px', borderRadius:8, background:(item as any).active ? 'rgba(214,84,60,.12)' : 'transparent', border:(item as any).active ? '1px solid var(--red)' : '1px solid transparent' } : undefined}>
-                <div style={{ fontSize:9,fontFamily:'var(--mono)',color:'var(--text3)',textTransform:'uppercase',marginBottom:4 }}>{item.label}</div>
-                <div style={{ fontFamily:'var(--mono)',fontSize:15,fontWeight:700,color:(item as any).color||'var(--text)' }}>{item.val}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </MobileDisclosure>
+      </div>
+
+      {!isMobile && accountSummary}
 
       {/* Tabs */}
       <div className="customer-type-tabs" style={{ display:'flex',gap:4,background:'var(--surface2)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:4,marginBottom:20,width:'fit-content' }}>
@@ -1432,8 +1448,18 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
 
       {/* Filters */}
       <div className="customer-filter-bar" style={{ display:'flex',gap:10,marginBottom:16,alignItems:'center',flexWrap:'wrap' }}>
-        <input className="form-input customer-search" aria-label="Search customers" style={{ width:220,padding:'7px 10px',fontSize:12 }} placeholder={tab==='cash'?'Search name, WA, or CONT…':'Search name, WHL/DEB number…'} value={search} onChange={e => setSearch(e.target.value)} />
-        <MobileDisclosure label="Filters & exports" className="customer-filter-disclosure">
+        <input className="form-input customer-search" aria-label="Search customers" style={{ width:220,padding:'7px 10px',fontSize:12 }}
+          placeholder={isMobile ? 'Search customers' : tab === 'cash' ? 'Search name, WA, or CONT…' : 'Search name, WHL/DEB number…'}
+          value={search} onChange={e => { setSearch(e.target.value); setExpandedCustomerKey(null) }} />
+        {isMobile && (
+          <button type="button" className="btn btn-ghost customer-options-toggle" ref={customerOptionsButton}
+            aria-expanded={mobileOptionsOpen} aria-controls={customerOptionsId}
+            onClick={() => setMobileOptionsOpen(open => !open)}>
+            Options
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
+        )}
+        <div className="customer-options" id={customerOptionsId} hidden={isMobile && !mobileOptionsOpen}>
           <select className="form-input" aria-label="Segment" style={{ fontSize:12,padding:'7px 10px',width:150 }} value={segFilter} onChange={e => setSegFilter(e.target.value)}>
             <option value="all">All Segments</option>
             {SEGMENTS[tab==='cash'?'cash':'wholesale'].map(s => <option key={s} value={s.toLowerCase()}>{s}</option>)}
@@ -1453,7 +1479,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
               </label>
             </>
           )}
-          <div style={{ marginLeft:'auto', display:'flex', gap:8 }}>
+          <div className="customer-exports" style={{ marginLeft:'auto', display:'flex', gap:8 }}>
             <button className="btn btn-ghost btn-sm" style={{ fontSize:11 }} onClick={exportExcel}
               title="Download the current filtered list as an Excel file">⬇ Excel</button>
             <button className="btn btn-ghost btn-sm" style={{ fontSize:11 }} onClick={exportPdf}
@@ -1491,26 +1517,38 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
               </label>
             </>
           )}
-        </MobileDisclosure>
-        {isMobile && (
-          <select className="form-input customer-sort" aria-label="Sort customers" value={mobileSortValue}
-            onChange={event => {
-              const choice = mobileSortOptions.find(option => `${option.key}:${option.direction}` === event.target.value)
-              if (choice) setSortSpecs([{ key: choice.key, direction: choice.direction }])
-            }}>
-            {!mobileSortValue && <option value="" disabled>Sort customers</option>}
-            {mobileSortOptions.map(option => (
-              <option key={`${option.key}:${option.direction}`} value={`${option.key}:${option.direction}`}>{option.label}</option>
-            ))}
-          </select>
-        )}
-        {isMobile && tab === 'cash' && (
-          <button type="button" className="btn btn-ghost customer-select-mode" aria-pressed={selectingOnMobile}
-            onClick={() => setSelectingOnMobile(value => !value)}>
-            {selectingOnMobile ? 'Done selecting' : 'Select contacts'}
-          </button>
-        )}
-        <div className="customer-result-count" style={{ fontFamily:'var(--mono)',fontSize:11,color:'var(--text3)',marginLeft:'auto' }}>{filtered.length} of {customers.length} shown</div>
+          {isMobile && (
+            <>
+              <select className="form-input customer-sort" aria-label="Sort customers" value={mobileSortValue}
+                onChange={event => {
+                  const choice = mobileSortOptions.find(option => `${option.key}:${option.direction}` === event.target.value)
+                  if (choice) setSortSpecs([{ key: choice.key, direction: choice.direction }])
+                }}>
+                {!mobileSortValue && <option value="" disabled>Sort customers</option>}
+                {mobileSortOptions.map(option => (
+                  <option key={`${option.key}:${option.direction}`} value={`${option.key}:${option.direction}`}>{option.label}</option>
+                ))}
+              </select>
+              <button type="button" className="btn btn-ghost customer-option-action" onClick={refreshCustomers}>
+                <Ic n="refresh" /> Refresh
+              </button>
+              {tab === 'cash' && !selectingOnMobile && (
+                <button type="button" className="btn btn-ghost customer-option-action"
+                  onClick={() => {
+                    setSelectingOnMobile(true)
+                    setMobileOptionsOpen(false)
+                    customerOptionsButton.current?.focus()
+                  }}>
+                  Select contacts
+                </button>
+              )}
+              <MobileDisclosure label={onNav ? 'Account & shortcuts' : 'Account summary'} className="customer-account-options">
+                {accountSummary}
+              </MobileDisclosure>
+            </>
+          )}
+          <div className="customer-result-count" style={{ fontFamily:'var(--mono)',fontSize:11,color:'var(--text3)',marginLeft:'auto' }}>{filtered.length} of {customers.length} shown</div>
+        </div>
       </div>
 
       {/* Customer table */}
@@ -1551,11 +1589,14 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
               {isMobile ? (
                 <>
                   {tab === 'cash' && selectingOnMobile && (
-                    <label className="customer-select-all">
-                      <input type="checkbox" checked={allVisibleSelected}
-                        onChange={() => toggleAllVisible(sorted.map(c => c.id).filter(Boolean))} />
-                      Select all results
-                    </label>
+                    <div className="customer-selection-tools">
+                      <label className="customer-select-all">
+                        <input type="checkbox" checked={allVisibleSelected}
+                          onChange={() => toggleAllVisible(sorted.map(c => c.id).filter(Boolean))} />
+                        Select all results
+                      </label>
+                      <button type="button" className="btn btn-ghost" onClick={() => setSelectingOnMobile(false)}>Done</button>
+                    </div>
                   )}
                   <ul className="customer-cards">
                     {visible.map((c, index) => {
@@ -1563,77 +1604,90 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                       const name = (wholesale ? c.company || c.name : c.name) || 'Unnamed customer'
                       const contact = wholesale ? c.contact_person : c.company
                       const balance = c.balance || 0
+                      const rowKey = c.id || `${tab}-${index}`
+                      const expanded = expandedCustomerKey === rowKey
+                      const detailsId = `${customerOptionsId}-customer-${rowKey}`
                       return (
-                        <li className="customer-list-card" key={c.id ?? index}>
+                        <li className="customer-list-card" key={rowKey}>
                           <div className="customer-card-heading">
                             {!wholesale && selectingOnMobile && (
                               <input type="checkbox" aria-label={`Select ${name}`} checked={!!c.id && selectedIds.has(c.id)}
                                 onChange={() => c.id && toggleSelected(c.id)} />
                             )}
-                            <button type="button" className="customer-card-name" onClick={() => openLedger(c)}>
-                              {name}
-                              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m9 6 6 6-6 6" /></svg>
+                            <button type="button" className="customer-card-name" aria-expanded={expanded}
+                              aria-controls={detailsId} onClick={() => setExpandedCustomerKey(expanded ? null : rowKey)}>
+                              <span>
+                                <span className="customer-name-text">{name}</span>
+                                {c.customer_number && <span className="customer-card-number">{c.customer_number}</span>}
+                              </span>
+                              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6" /></svg>
                             </button>
                           </div>
-                          <div className="customer-card-meta">
-                            {c.customer_number && <span className="customer-card-number">{c.customer_number}</span>}
-                            {contact && contact !== name && <span>{contact}</span>}
-                            {c.is_hidden && wholesale && <span className="customer-card-flag">Hidden</span>}
-                            {c.stage_paused && !wholesale && <span className="customer-card-flag">Paused</span>}
-                          </div>
-                          <dl className="customer-card-facts">
-                            <div>
-                              <dt>Balance</dt>
-                              <dd className={balance > 0 ? 'customer-balance-due' : balance < 0 ? 'customer-balance-credit' : undefined}>
-                                {balance < 0 ? `${tzs(Math.abs(balance))} CR` : tzs(balance)}
-                              </dd>
-                            </div>
-                            <div>
-                              <dt>{wholesale ? 'Payment terms' : 'Last purchase'}</dt>
-                              <dd>{wholesale ? creditPeriodLabel(c) : c.last_purchase_date || '—'}</dd>
-                            </div>
-                          </dl>
-                          <div className="customer-card-actions">
-                            {c.whatsapp && (
-                              <button type="button" className="btn btn-ghost customer-whatsapp" onClick={() => setWaCustomer(c)}>
-                                <Ic n="wa" s={14} /> WhatsApp
-                              </button>
-                            )}
-                            {canEditFor(c) && (
-                              <button type="button" className="btn btn-ghost" onClick={() => openEdit(c)}>
-                                <Ic n="edit" s={14} /> Edit
-                              </button>
-                            )}
-                            <details className="customer-card-more">
-                              <summary aria-label={`More details and actions for ${name}`}>More</summary>
-                              <div className="customer-card-more-content">
+                          <div id={detailsId} className="customer-card-details" hidden={!expanded}>
+                            {expanded && (
+                              <>
                                 <dl className="customer-card-facts">
-                                  {c.segment && <div><dt>Segment</dt><dd>{c.segment}</dd></div>}
-                                  {wholesale ? (
-                                    <>
-                                      <div><dt>Credit limit</dt><dd>{c.credit_limit > 0 ? tzs(c.credit_limit) : 'Unlimited'}</dd></div>
-                                      <div><dt>Last purchase</dt><dd>{c.last_purchase_date || '—'}</dd></div>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <div><dt>Life stage</dt><dd>{c.life_stage ? LIFE_STAGE_LABELS[c.life_stage] : 'Unclassified'}</dd></div>
-                                      <div><dt>Crown points</dt><dd>{(c.crown_points || 0).toLocaleString()}</dd></div>
-                                    </>
-                                  )}
-                                  {c.whatsapp && <div><dt>WhatsApp number</dt><dd>{c.whatsapp}</dd></div>}
-                                </dl>
-                                {wholesale && (canEditCustomers || canDeleteCustomers) && (
-                                  <div className="customer-card-management">
-                                    {canEditCustomers && <button type="button" className="btn btn-ghost" onClick={() => toggleHidden(c)}>
-                                      {c.is_hidden ? 'Restore to pickers' : 'Hide from pickers'}
-                                    </button>}
-                                    {canDeleteCustomers && <button type="button" className="btn btn-ghost customer-balance-due" onClick={() => deleteCustomer(c)}>
-                                      Delete
-                                    </button>}
+                                  <div>
+                                    <dt>Balance</dt>
+                                    <dd className={balance > 0 ? 'customer-balance-due' : balance < 0 ? 'customer-balance-credit' : undefined}>
+                                      {balance < 0 ? `${tzs(Math.abs(balance))} CR` : tzs(balance)}
+                                    </dd>
                                   </div>
-                                )}
-                              </div>
-                            </details>
+                                  <div>
+                                    <dt>{wholesale ? 'Payment terms' : 'Last purchase'}</dt>
+                                    <dd>{wholesale ? creditPeriodLabel(c) : c.last_purchase_date || '—'}</dd>
+                                  </div>
+                                </dl>
+                                <div className="customer-card-actions">
+                                  <button type="button" className="btn btn-ghost" onClick={() => openLedger(c)}>
+                                    <Ic n={wholesale ? 'ledger' : 'user'} /> {wholesale ? 'Ledger' : 'Profile'}
+                                  </button>
+                                  {c.whatsapp && (
+                                    <button type="button" className="btn btn-ghost customer-whatsapp" onClick={() => setWaCustomer(c)}>
+                                      <Ic n="wa" s={14} /> WhatsApp
+                                    </button>
+                                  )}
+                                  {canEditFor(c) && (
+                                    <button type="button" className="btn btn-ghost" onClick={() => openEdit(c)}>
+                                      <Ic n="edit" s={14} /> Edit
+                                    </button>
+                                  )}
+                                  <details className="customer-card-more">
+                                    <summary aria-label={`More details and actions for ${name}`}>More</summary>
+                                    <div className="customer-card-more-content">
+                                      <dl className="customer-card-facts">
+                                        {contact && contact !== name && <div><dt>{wholesale ? 'Contact person' : 'Company'}</dt><dd>{contact}</dd></div>}
+                                        {c.is_hidden && wholesale && <div><dt>Status</dt><dd>Hidden</dd></div>}
+                                        {c.stage_paused && !wholesale && <div><dt>Status</dt><dd>Paused</dd></div>}
+                                        {c.segment && <div><dt>Segment</dt><dd>{c.segment}</dd></div>}
+                                        {wholesale ? (
+                                          <>
+                                            <div><dt>Credit limit</dt><dd>{c.credit_limit > 0 ? tzs(c.credit_limit) : 'Unlimited'}</dd></div>
+                                            <div><dt>Last purchase</dt><dd>{c.last_purchase_date || '—'}</dd></div>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <div><dt>Life stage</dt><dd>{c.life_stage ? LIFE_STAGE_LABELS[c.life_stage] : 'Unclassified'}</dd></div>
+                                            <div><dt>Crown points</dt><dd>{(c.crown_points || 0).toLocaleString()}</dd></div>
+                                          </>
+                                        )}
+                                        {c.whatsapp && <div><dt>WhatsApp number</dt><dd>{c.whatsapp}</dd></div>}
+                                      </dl>
+                                      {wholesale && (canEditCustomers || canDeleteCustomers) && (
+                                        <div className="customer-card-management">
+                                          {canEditCustomers && <button type="button" className="btn btn-ghost" onClick={() => toggleHidden(c)}>
+                                            {c.is_hidden ? 'Restore to pickers' : 'Hide from pickers'}
+                                          </button>}
+                                          {canDeleteCustomers && <button type="button" className="btn btn-ghost customer-balance-due" onClick={() => deleteCustomer(c)}>
+                                            Delete
+                                          </button>}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </details>
+                                </div>
+                              </>
+                            )}
                           </div>
                         </li>
                       )
