@@ -1,3 +1,6 @@
+import { useIsMobile } from '../lib/useIsMobile'
+import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
+import MobileDisclosure from '../components/MobileDisclosure'
 import { useState, useEffect, useMemo } from 'react'
 import { supabase, getActiveCompany } from '../lib/supabase'
 import Toast from '../components/Toast'
@@ -156,6 +159,7 @@ const STA_L: Record<string, string> = {
 }
 
 export default function ImportRegister({ onNav }: Props) {
+  const isMobile = useIsMobile()
   const [tab, setTab] = useState<Tab>('overview')
   const [loading, setLoading] = useState(true)
   const [toast, setToast] = useState<{ msg: string; type?: 'success' | 'error' } | null>(null)
@@ -673,23 +677,35 @@ export default function ImportRegister({ onNav }: Props) {
 
   if (loading) return <div className="page"><div className="card" style={{ textAlign: 'center', padding: '60px 0', color: 'var(--text3)' }}>Loading import register…</div></div>
 
+  const overview = (
+          <div className="grid mobile-metric-grid compact-list-overview" style={{ gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 20 }}>
+            <div className="stat-card blue"><div className="stat-label">Active Orders</div><div className="stat-value" style={{ fontSize: 24 }}>{kpis.active}</div><div className="stat-change">Not closed/voided</div></div>
+            <div className="stat-card amber"><div className="stat-label">In Transit (Value)</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(kpis.inTransitValue)}</div><div className="stat-change">Shipped, not received</div></div>
+            <div className="stat-card red"><div className="stat-label">Outstanding to Suppliers</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(kpis.outstandingSuppliers)}</div><div className="stat-change">Unpaid balances</div></div>
+            <div className="stat-card green"><div className="stat-label">Total Spend</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(kpis.totalSpend)}</div><div className="stat-change">All payments made</div></div>
+            <div className="stat-card"><div className="stat-label">Total Landed</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(kpis.landedTotal)}</div><div className="stat-change">Inventory value added</div></div>
+          </div>
+
+  )
+
   return (
-    <div className="page">
+    <div className="page compact-list-page">
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
-      <div className="page-header">
+      <div className="page-header compact-list-heading">
         <div>
           <div className="page-title">Import Register</div>
           <div className="page-sub">{filtered.length} order{filtered.length !== 1 ? 's' : ''} · Live from Supabase</div>
         </div>
         <div className="page-actions">
-          <button className="btn btn-ghost btn-sm" onClick={exportSummaryPDF}>Export Summary PDF</button>
-          <button className="btn btn-primary btn-sm" onClick={() => onNav && onNav('import-order')}>+ New Import Order</button>
+          <button className="btn btn-ghost btn-sm compact-list-desktop-only" onClick={exportSummaryPDF}>Export Summary PDF</button>
+          <button className="btn btn-primary btn-sm compact-list-add" aria-label="New import order" onClick={() => onNav && onNav('import-order')}>+ New<span className="desktop-add-label"> Import Order</span></button>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="card" style={{ marginBottom: 20, padding: '14px 16px' }}>
+      <div className="card compact-list-toolbar-card" style={{ marginBottom: 20, padding: '14px 16px' }}>
+        <MobileDisclosure label="Options" className="compact-list-options">
         <div className="mobile-stack-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr) auto', gap: 10, alignItems: 'end' }}>
           <div>
             <div style={{ fontSize: 10, color: 'var(--text3)', marginBottom: 4, fontFamily: 'var(--mono)', textTransform: 'uppercase' }}>From</div>
@@ -725,10 +741,17 @@ export default function ImportRegister({ onNav }: Props) {
           </div>
           {hasFilters && <button className="btn btn-ghost btn-sm" onClick={clearFilters} style={{ height: 36 }}>Clear</button>}
         </div>
+          {isMobile && (
+            <>
+              <button className="btn btn-ghost" onClick={exportSummaryPDF}>Export summary PDF</button>
+              {tab === 'overview' && overview}
+            </>
+          )}
+        </MobileDisclosure>
       </div>
 
       {/* TAB BAR */}
-      <div style={{ display: 'flex', gap: 0, borderBottom: '1px solid var(--border)', marginBottom: 20, overflowX: 'auto' }}>
+      <div className="compact-list-tabs" style={{ display: 'flex', gap: 0, borderBottom: '1px solid var(--border)', marginBottom: 20, overflowX: 'auto' }}>
         {TABS.map(t => (
           <button key={t.key} onClick={() => setTab(t.key)} style={{
             padding: '10px 18px', background: 'none', border: 'none', cursor: 'pointer',
@@ -742,23 +765,17 @@ export default function ImportRegister({ onNav }: Props) {
       {/* ═══ TAB: OVERVIEW ═══ */}
       {tab === 'overview' && (
         <>
-          <div className="grid mobile-metric-grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 20 }}>
-            <div className="stat-card blue"><div className="stat-label">Active Orders</div><div className="stat-value" style={{ fontSize: 24 }}>{kpis.active}</div><div className="stat-change">Not closed/voided</div></div>
-            <div className="stat-card amber"><div className="stat-label">In Transit (Value)</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(kpis.inTransitValue)}</div><div className="stat-change">Shipped, not received</div></div>
-            <div className="stat-card red"><div className="stat-label">Outstanding to Suppliers</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(kpis.outstandingSuppliers)}</div><div className="stat-change">Unpaid balances</div></div>
-            <div className="stat-card green"><div className="stat-label">Total Spend</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(kpis.totalSpend)}</div><div className="stat-change">All payments made</div></div>
-            <div className="stat-card"><div className="stat-label">Total Landed</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(kpis.landedTotal)}</div><div className="stat-change">Inventory value added</div></div>
-          </div>
+          {!isMobile && overview}
 
-          <div className="card">
-            <div className="card-title" style={{ marginBottom: 12 }}>Orders ({filtered.length})</div>
+          <div className="card compact-list-results">
+            <div className="card-title compact-list-desktop-only" style={{ marginBottom: 12 }}>Orders ({filtered.length})</div>
             {filtered.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text3)', fontSize: 13 }}>
                 No import orders match your filters.
               </div>
             ) : (
               <div className="table-wrap">
-                <table>
+                <CompactRecordTable columns={['Reference', 'Date', 'Supplier', 'Currency', 'Total (TZS)', 'Paid', 'Received', 'Status', null]}>
                   <thead>
                     <tr>
                       <th>Ref</th>
@@ -776,7 +793,8 @@ export default function ImportRegister({ onNav }: Props) {
                     {filtered.map(o => {
                       const m = orderMetrics.get(o.id)
                       return (
-                        <tr key={o.id} style={{ cursor: 'pointer' }} onClick={() => onNav && onNav('import-order')}>
+                        <CompactRecordRow key={o.id} title={o.suppliers?.name || o.ref} subtitle={`${o.ref} · ${o.order_date}`}
+                          style={{ cursor: 'pointer' }} openLabel="Import orders" onOpen={onNav ? () => onNav('import-order') : undefined}>
                           <td className="td-mono" style={{ color: 'var(--accent)', fontWeight: 700, fontSize: 11 }}>{o.ref}</td>
                           <td className="td-mono" style={{ fontSize: 11, color: 'var(--text3)' }}>{o.order_date}</td>
                           <td style={{ fontSize: 12, fontWeight: 600 }}>{o.suppliers?.name || '—'}</td>
@@ -785,14 +803,14 @@ export default function ImportRegister({ onNav }: Props) {
                           <td className="td-right td-mono" style={{ color: (m?.pctPaid || 0) >= 100 ? 'var(--green)' : 'var(--yellow)' }}>{m?.pctPaid || 0}%</td>
                           <td className="td-right td-mono" style={{ color: (m?.pctReceived || 0) >= 100 ? 'var(--green)' : (m?.pctReceived || 0) > 0 ? 'var(--yellow)' : 'var(--text3)' }}>{m?.pctReceived || 0}%</td>
                           <td><span className={`pill ${STA_C[o.status] || 'pill-gray'}`} style={{ fontSize: 9 }}>{STA_L[o.status] || o.status}</span></td>
-                          <td onClick={e => { e.stopPropagation(); exportOrderPDF(o) }}>
-                            <button className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: '3px 8px' }}>PDF</button>
+                          <td>
+                            <button onClick={e => { e.stopPropagation(); exportOrderPDF(o) }} className="btn btn-ghost btn-sm" style={{ fontSize: 10, padding: '3px 8px' }}>PDF</button>
                           </td>
-                        </tr>
+                        </CompactRecordRow>
                       )
                     })}
                   </tbody>
-                </table>
+                </CompactRecordTable>
               </div>
             )}
           </div>

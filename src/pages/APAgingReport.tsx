@@ -1,3 +1,6 @@
+import { useIsMobile } from '../lib/useIsMobile'
+import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
+import MobileDisclosure from '../components/MobileDisclosure'
 import TradeReconciliation from '../components/TradeReconciliation'
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
@@ -23,6 +26,7 @@ const BUCKET_COLORS = ['var(--green)', 'var(--yellow)', 'var(--accent)', 'var(--
 const getBucket = (days: number) => days <= 0 ? 'Current' : days <= 30 ? '1-30 Days' : days <= 60 ? '31-60 Days' : days <= 90 ? '61-90 Days' : '90+ Days'
 
 export default function APAgingReport() {
+  const isMobile = useIsMobile()
   const [entries, setEntries] = useState<APEntry[]>([])
   const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -77,26 +81,8 @@ export default function APAgingReport() {
     Unable to load the aging report. {loadError} <button className="btn btn-ghost" onClick={load}>Retry</button>
   </div>
 
-  return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <div className="page-title">AP Aging Report</div>
-          <div className="page-sub">What you owe suppliers · {entries.length} open items · <span className="sync-dot"></span> Live</div>
-        </div>
-        <div className="page-actions">
-          <button className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={load}><Ic n="refresh" /> Refresh</button>
-          <div style={{ position: 'relative' }}>
-            <button className="btn btn-primary btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={() => setShowExport(!showExport)}><Ic n="pdf" /> Export</button>
-            {showExport && (
-              <div style={{ position:'absolute',top:'100%',right:0,marginTop:6,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:'var(--r)',boxShadow:'0 8px 32px rgba(0,0,0,.4)',zIndex:50,minWidth:190,overflow:'hidden' }}>
-                <button onClick={() => { exportCSV(); setShowExport(false) }} style={{ width:'100%',display:'flex',alignItems:'center',gap:8,padding:'10px 14px',background:'none',border:'none',cursor:'pointer',fontSize:12 }} onMouseEnter={e=>(e.currentTarget.style.background='var(--surface2)')} onMouseLeave={e=>(e.currentTarget.style.background='transparent')}><Ic n="csv" s={13} c="var(--green)" /> Export CSV / Excel</button>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
+  const overview = (
+    <>
       <TradeReconciliation side="AP" reload={load} items={entries.map(e => ({
         id: e.id, party: e.supplier_id, name: e.supplier_name, ref: e.document_ref,
         type: e.document_type, remaining: e.remaining_amount,
@@ -111,14 +97,70 @@ export default function APAgingReport() {
         ))}
       </div>
 
+    </>
+  )
+
+  return (
+    <div className="page compact-list-page">
+      <div className="page-header compact-list-heading">
+        <div>
+          <div className="page-title">AP Aging Report</div>
+          <div className="page-sub">What you owe suppliers · {entries.length} open items · <span className="sync-dot"></span> Live</div>
+        </div>
+        <div className="page-actions compact-list-heading-options">
+          <MobileDisclosure label="Options">
+            <div className="compact-list-control-group">
+              <button className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={load}><Ic n="refresh" /> Refresh</button>
+              <div style={{ position: 'relative' }}>
+                <button className="btn btn-primary btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }} onClick={() => setShowExport(!showExport)}><Ic n="pdf" /> Export</button>
+                {showExport && (
+                  <div style={{ position:'absolute',top:'100%',right:0,marginTop:6,background:'var(--surface)',border:'1px solid var(--border)',borderRadius:'var(--r)',boxShadow:'0 8px 32px rgba(0,0,0,.4)',zIndex:50,minWidth:190,overflow:'hidden' }}>
+                    <button onClick={() => { exportCSV(); setShowExport(false) }} style={{ width:'100%',display:'flex',alignItems:'center',gap:8,padding:'10px 14px',background:'none',border:'none',cursor:'pointer',fontSize:12 }} onMouseEnter={e=>(e.currentTarget.style.background='var(--surface2)')} onMouseLeave={e=>(e.currentTarget.style.background='transparent')}><Ic n="csv" s={13} c="var(--green)" /> Export CSV / Excel</button>
+                  </div>
+                )}
+              </div>
+            </div>
+            {isMobile && <><p className="compact-list-overview">As at {asAt} · Total outstanding {tzs(total)}</p>{overview}</>}
+          </MobileDisclosure>
+        </div>
+      </div>
+
+      {!isMobile && overview}
+
       {loading ? <div style={{ textAlign:'center',padding:'40px 0',color:'var(--text3)' }}>Loading…</div> : (
-        <div className="card">
-          <div className="card-header" style={{ marginBottom:14 }}>
+        <div className="card compact-list-results">
+          <div className="card-header compact-list-desktop-only" style={{ marginBottom:14 }}>
             <div><div className="card-title">Outstanding by Supplier</div><div className="card-sub">As at {asAt}</div></div>
             <div style={{ fontFamily:'var(--mono)',fontSize:16,fontWeight:800,color:'var(--accent)' }}>{tzs(total)}</div>
           </div>
           {entries.length === 0 ? (
             <div style={{ textAlign:'center',padding:'30px 0',color:'var(--text3)' }}>No outstanding payables. All suppliers settled.</div>
+          ) : isMobile ? (
+            <div className="table-wrap">
+              <CompactRecordTable columns={['Outstanding (TZS)']} aria-label="Outstanding by supplier">
+                <tbody>
+                  {Object.entries(bySupplier).sort(([, a], [, b]) => b.total - a.total).map(([id, group]) => (
+                    <CompactRecordRow key={id} title={group.name}
+                      subtitle={`${group.entries.length} open item${group.entries.length === 1 ? '' : 's'}`}
+                      extraDetails={
+                        <ul className="compact-aging-documents">
+                          {group.entries.map(entry => (
+                            <li key={entry.id}>
+                              <span>
+                                {entry.document_ref}
+                                <small>{entry.due_date ? `Due ${entry.due_date} · ` : ''}{entry.bucket}</small>
+                              </span>
+                              <strong>{tzs(entry.remaining_amount)}</strong>
+                            </li>
+                          ))}
+                        </ul>
+                      }>
+                      <td>{tzs(group.total)}</td>
+                    </CompactRecordRow>
+                  ))}
+                </tbody>
+              </CompactRecordTable>
+            </div>
           ) : (
             <div className="table-wrap">
               <table>

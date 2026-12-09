@@ -1,3 +1,6 @@
+import { useIsMobile } from '../lib/useIsMobile'
+import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
+import MobileDisclosure from '../components/MobileDisclosure'
 // ════════════════════════════════════════════════════════════════════════════
 // PostedVouchers.tsx
 // Navision-style "Posted Vouchers" register. One screen for every posted voucher
@@ -137,6 +140,7 @@ export default function PostedVouchers({ onNav: _onNav }: Props) {
   const { can, isSuperAdmin } = useAuth()
   const canReprint = isSuperAdmin() || can('accounting.reprint')
 
+  const isMobile = useIsMobile()
   const [typeKey, setTypeKey] = useState('cash_sale')
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(false)
@@ -300,17 +304,22 @@ export default function PostedVouchers({ onNav: _onNav }: Props) {
   const reprintAllowed = canReprint && def.reprintable
 
   return (
-    <div style={{ padding: 20, maxWidth: 1300, margin: '0 auto' }}>
+    <div className="compact-list-page compact-posted-vouchers" style={{ padding: 20, maxWidth: 1300, margin: '0 auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 4 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0 }}>Posted Vouchers</h1>
+        <h1 className={isMobile ? 'page-title' : undefined} style={{ fontSize: 22, fontWeight: isMobile ? 600 : 800, margin: 0 }}>Posted Vouchers</h1>
         <span style={{ fontSize: 12, color: 'var(--text3)' }}>{rows.length} loaded</span>
       </div>
-      <p style={{ color: 'var(--text3)', fontSize: 13, marginTop: 0 }}>
+      <p className="compact-list-desktop-only" style={{ color: 'var(--text3)', fontSize: 13, marginTop: 0 }}>
         Permanent register of everything posted. Read-only.
       </p>
 
+      {isMobile && (
+        <select aria-label="Voucher type" className="form-input compact-posted-type" value={typeKey} onChange={e => setTypeKey(e.target.value)}>
+          {TYPES.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
+        </select>
+      )}
       {/* Type selector */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+      <div className="compact-list-desktop-only" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
         {TYPES.map(t => (
           <button key={t.key} onClick={() => setTypeKey(t.key)}
             style={{
@@ -323,25 +332,39 @@ export default function PostedVouchers({ onNav: _onNav }: Props) {
       </div>
 
       {/* Filters */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end', marginBottom: 10 }}>
-        <input value={search} onChange={e => setSearch(e.target.value)} placeholder={`Search ${def.refLabel}…`}
+      <div className="compact-list-toolbar compact-posted-toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end', marginBottom: 10 }}>
+        <input className={isMobile ? "form-input compact-list-search" : undefined} aria-label="Search vouchers" value={search} onChange={e => setSearch(e.target.value)} placeholder={`Search ${def.refLabel}…`}
           onKeyDown={e => e.key === 'Enter' && applyFilters()}
           style={inp as any} />
-        <div><label style={lbl}>From</label><input type="date" value={fFrom} onChange={e => setFFrom(e.target.value)} style={inp as any} /></div>
-        <div><label style={lbl}>To</label><input type="date" value={fTo} onChange={e => setFTo(e.target.value)} style={inp as any} /></div>
-        <select value={fStatus} onChange={e => setFStatus(e.target.value)} style={inp as any}>
-          <option value="">All statuses</option>
-          <option value="posted">Posted</option>
-          <option value="draft">Draft</option>
-          <option value="cancelled">Cancelled</option>
-          <option value="void">Void</option>
-        </select>
-        <button onClick={applyFilters} style={btnPrimary}>Apply</button>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-          <button onClick={() => setShowCols(s => !s)} style={btn}>Columns</button>
-          <button onClick={exportExcel} style={btn}>Excel</button>
-          <button onClick={exportPdf} style={btn}>PDF</button>
-        </div>
+        {isMobile && <button type="button" className="btn btn-ghost compact-posted-search-btn" onClick={applyFilters}>Search</button>}
+        <MobileDisclosure label="Options" className="compact-list-options">
+          <div className="compact-list-control-group">
+            <div><label style={lbl}>From</label><input className={isMobile ? "form-input" : undefined} type="date" aria-label="Start date" value={fFrom} onChange={e => setFFrom(e.target.value)} style={inp as any} /></div>
+            <div><label style={lbl}>To</label><input className={isMobile ? "form-input" : undefined} type="date" aria-label="End date" value={fTo} onChange={e => setFTo(e.target.value)} style={inp as any} /></div>
+            <select className={isMobile ? "form-input" : undefined} aria-label="Voucher status" value={fStatus} onChange={e => setFStatus(e.target.value)} style={inp as any}>
+              <option value="">All statuses</option>
+              <option value="posted">Posted</option>
+              <option value="draft">Draft</option>
+              <option value="cancelled">Cancelled</option>
+              <option value="void">Void</option>
+            </select>
+            <button onClick={applyFilters} style={btnPrimary}>Apply</button>
+            <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+              {isMobile && <select className="form-input" aria-label="Sort vouchers" value={`${sortKey}:${sortDir}`} onChange={e => {
+                const [key, direction] = e.target.value.split(':')
+                setSortKey(key); setSortDir(direction === 'asc' ? 'asc' : 'desc')
+              }}>
+                {COLS.flatMap(c => [
+                  <option key={`${c.key}:asc`} value={`${c.key}:asc`}>{c.label} ↑</option>,
+                  <option key={`${c.key}:desc`} value={`${c.key}:desc`}>{c.label} ↓</option>,
+                ])}
+              </select>}
+              <button onClick={() => setShowCols(s => !s)} style={btn}>Columns</button>
+              <button onClick={exportExcel} style={btn}>Excel</button>
+              <button onClick={exportPdf} style={btn}>PDF</button>
+            </div>
+          </div>
+        </MobileDisclosure>
       </div>
 
       {/* Column chooser */}
@@ -363,7 +386,7 @@ export default function PostedVouchers({ onNav: _onNav }: Props) {
 
       {/* Table */}
       <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 10 }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+        <CompactRecordTable columns={cols.map(c => c.label)} style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead>
             <tr style={{ background: 'var(--surface2)' }}>
               {cols.map(c => (
@@ -376,7 +399,7 @@ export default function PostedVouchers({ onNav: _onNav }: Props) {
           </thead>
           <tbody>
             {sorted.map(r => (
-              <tr key={r.id} onClick={() => openDetail(r.id)}
+              <CompactRecordRow key={r.id} title={r.ref} subtitle={colDef('datetime').text(r)} openLabel="View voucher" onOpen={() => openDetail(r.id)}
                 style={{ cursor: 'pointer', borderBottom: '1px solid var(--border)' }}
                 onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface2)')}
                 onMouseLeave={e => (e.currentTarget.style.background = 'transparent')}>
@@ -385,13 +408,13 @@ export default function PostedVouchers({ onNav: _onNav }: Props) {
                     {c.text(r)}
                   </td>
                 ))}
-              </tr>
+              </CompactRecordRow>
             ))}
             {!sorted.length && !loading && (
               <tr><td colSpan={cols.length} style={{ padding: 30, textAlign: 'center', color: 'var(--text3)' }}>No posted {def.label.toLowerCase()} found.</td></tr>
             )}
           </tbody>
-        </table>
+        </CompactRecordTable>
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>

@@ -1,3 +1,6 @@
+import { useIsMobile } from '../lib/useIsMobile'
+import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
+import MobileDisclosure from '../components/MobileDisclosure'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useAuth } from '../lib/useAuth'
 import { useSalespeople } from '../lib/useSalespeople'
@@ -181,6 +184,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
   const vis = useCostVisibility()
   // Tab survives refresh (localStorage) and can be set by sidebar shortcuts
   // (Reports / Targets) via the salesRegisterTab bus — see that file.
+  const isMobile = useIsMobile()
   const [tab, setTab] = useState<Tab>(() => (consumeSalesRegisterTab() as Tab) || 'transactions')
   useEffect(() => { rememberSalesRegisterTab(tab) }, [tab])
   useEffect(() => subscribeSalesRegisterTab(t => setTab(t as Tab)), [])
@@ -1060,95 +1064,76 @@ export default function SalesRegister({ onEdit }: Props = {}) {
     { key: 'targets', label: 'Targets', icon: 'M13 10V3L4 14h7v7l9-11h-7z' },
   ]
 
-  return (
-    <div className="page">
-      {/* ── HEADER ──────────────────────────────────────── */}
-      <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <div style={{ width: 48, height: 48, borderRadius: 14, background: 'rgba(133,194,190,.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="24" height="24" fill="none" stroke="#85c2be" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+  const productSummary = (
+    <>
+          <div className="grid g4" style={{ marginBottom: 20 }}>
+            <div className="stat-card green"><div className="stat-label">Products Sold</div><div className="stat-value">{productRows.length}</div><div className="stat-change up">Unique SKUs</div></div>
+            <div className="stat-card amber"><div className="stat-label">Total Units</div><div className="stat-value">{totalProductUnits.toLocaleString()}</div><div className="stat-change up">{productCartonUpc >= 2 ? `Items sold · ${fmtCartonBreakdown(totalProductUnits, productCartonUpc)}` : 'Items sold'}</div></div>
+            <div className="stat-card blue"><div className="stat-label">Revenue</div><div className="stat-value">{tzs(totalProductRevenue)}</div><div className="stat-change up">Product sales</div></div>
+            <div className="stat-card green"><div className="stat-label">Gross Margin</div><div className="stat-value">{vis.margin(totalProductRevenue > 0 ? (totalProductMargin / totalProductRevenue) * 100 : 0)}</div><div className="stat-change up">{vis.canViewMargin ? tzs(totalProductMargin) : HIDDEN}</div></div>
           </div>
-          <div>
-            <div className="page-title">Sales Register</div>
-            <div className="page-sub">Product performance, targets & comparisons · <span className="sync-dot"></span> Live</div>
-          </div>
-        </div>
-        {tab !== 'targets' && (
-          /* This row holds nine fixed-width controls: 2 dates + "to" + category
-             + the 3-way segmented toggle + product + customer + salesperson +
-             Load. That sums to ~1268px, but a 1280px laptop only leaves 1164px
-             after the 68px rail and 24px page padding. .page-actions is
-             flex-shrink: 0 and does not wrap, so the row pushed .page wider
-             than the screen. .page is overflow-y: auto, which makes overflow-x
-             compute to auto, and that is the left/right scrollbar on this page.
-             Other pages have shorter action rows, which is why only this one
-             does it. Wrapping to a second line costs nothing and removes it. */
-          <div className="page-actions" style={{ flexWrap: 'wrap', flexShrink: 1, minWidth: 0, maxWidth: '100%', rowGap: 10 }}>
-            <input type="date" className="form-input" style={{ width: 140, padding: '6px 10px', fontSize: 12 }} value={fromDate} onChange={e => setFromDate(e.target.value)} />
-            <span style={{ color: 'var(--text3)', fontSize: 12 }}>to</span>
-            <input type="date" className="form-input" style={{ width: 140, padding: '6px 10px', fontSize: 12 }} value={toDate} onChange={e => setToDate(e.target.value)} />
-            <CategoryFilter value={filterCat} onChange={setFilterCat} style={{ width: 170 }} />
-            <div style={{ display: 'flex', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--r)', overflow: 'hidden' }}>
-              <button onClick={() => setTypeFilter('all')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: typeFilter === 'all' ? 'var(--accent)' : 'transparent', color: typeFilter === 'all' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer' }}>All</button>
-              <button title="Retail — walk-ins and cash-type customers" onClick={() => setTypeFilter('cash')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: typeFilter === 'cash' ? 'var(--green)' : 'transparent', color: typeFilter === 'cash' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer', borderLeft: '1px solid var(--border)' }}>Retail</button>
-              <button title="Sales to wholesale customers" onClick={() => setTypeFilter('credit')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: typeFilter === 'credit' ? 'var(--blue)' : 'transparent', color: typeFilter === 'credit' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer', borderLeft: '1px solid var(--border)' }}>Wholesale</button>
+
+          {/* Top 5 visual bar chart */}
+          {productRows.length > 0 && (
+            <div className="card" style={{ marginBottom: 20 }}>
+              <div className="card-title" style={{ marginBottom: 14 }}>Top 5 Products by Revenue</div>
+              {productRows.slice(0, 5).map((r, i) => {
+                const pct = totalProductRevenue > 0 ? (r.revenue / totalProductRevenue) * 100 : 0
+                return (
+                  <div key={i} style={{ marginBottom: 10 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                      <span style={{ fontWeight: 600 }}>{i + 1}. {r.name}</span>
+                      <span style={{ fontFamily: 'var(--mono)', color: 'var(--green)' }}>{tzs(r.revenue)} · {(r.unitsPerCarton || 0) >= 2 ? fmtDualQty(r.unitsSold, r.unitsPerCarton) : `${r.unitsSold.toLocaleString()} units`}</span>
+                    </div>
+                    <div style={{ height: 6, background: 'var(--surface3)', borderRadius: 3 }}>
+                      <div style={{ height: '100%', width: `${pct}%`, background: 'var(--accent)', borderRadius: 3, transition: 'width .4s ease' }}></div>
+                    </div>
+                  </div>
+                )
+              })}
             </div>
-            {typeFilter === 'credit' && tab !== 'bundles' && <BrandsSalesFilter filter={brands} />}
-            {/* Type-to-search (Joe, 1 Oct): with a growing catalogue the
-                dropdown was scrolling homework. Shared component with the
-                Purchase voucher's line picker. */}
-            <ProductSearchSelect
-              width={190}
-              allLabel="All Products"
-              placeholder="Product — type to search…"
-              products={allProducts.length > 0 ? allProducts : productOptions.map(([id, name]) => ({ id, name }))}
-              value={filterProduct}
-              onChange={setFilterProduct}
-            />
-            <select className="form-input" style={{ width: 160, padding: '6px 10px', fontSize: 12 }} value={filterCustomer} onChange={e => setFilterCustomer(e.target.value)}>
-              <option value="all">All Customers</option>
-              {customerOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-            </select>
-            <select className="form-input" style={{ width: 150, padding: '6px 10px', fontSize: 12 }} value={filterSalesperson} onChange={e => setFilterSalesperson(e.target.value)}>
-              <option value="all">All Salespeople</option>
-              {salespersonOptions.map(n => <option key={n} value={n}>{n}</option>)}
-            </select>
-            <button className="btn btn-primary btn-sm" onClick={() => { loadSales(); refreshBundles(); brands.reload() }}>Load</button>
-          </div>
-        )}
-        {dateError && (
-          <div style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, background: 'rgba(214,84,60,.12)', border: '1px solid var(--red)', color: 'var(--red)', fontSize: 12 }}>
-            {dateError}
-          </div>
-        )}
-        {loadError && (
-          <div style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, background: 'rgba(214,84,60,.12)', border: '1px solid var(--red)', color: 'var(--red)', fontSize: 12 }}>
-            {loadError} — the figures below are NOT current. Fix and press Load again.
-          </div>
-        )}
-      </div>
+          )}
 
-      {/* ── TAB BAR ─────────────────────────────────────── */}
-      <div style={{ display: 'flex', gap: 0, borderBottom: '1px solid var(--border)', marginBottom: 20, overflowX: 'auto' }}>
-        {TABS.map(t => (
-          <button key={t.key} onClick={() => setTab(t.key)} style={{
-            padding: '10px 18px', background: 'none', border: 'none', cursor: 'pointer',
-            borderBottom: tab === t.key ? '2px solid var(--accent)' : '2px solid transparent',
-            color: tab === t.key ? 'var(--accent)' : 'var(--text3)',
-            fontWeight: tab === t.key ? 600 : 400, fontSize: 13,
-            display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap'
-          }}>
-            <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d={t.icon}/></svg>
-            {t.label}
-          </button>
-        ))}
-      </div>
+    </>
+  )
 
-      {/* ═══════════════════════════════════════════════════
-          TAB 1: TRANSACTIONS
-         ═══════════════════════════════════════════════════ */}
-      {tab === 'transactions' && (
-        <>
+  const customerSummary = (
+    <>
+          {/* Repeat vs New split */}
+          <div className="grid mobile-metric-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 20 }}>
+            <div className="stat-card green"><div className="stat-label">Total Customers</div><div className="stat-value">{customerRows.length}</div><div className="stat-change up">{repeatStats.repeatCount} repeat · {repeatStats.newCount} new</div></div>
+            <div className="stat-card amber"><div className="stat-label">Repeat Revenue</div><div className="stat-value">{tzs(repeatStats.repeatRev)}</div><div className="stat-change up">{totalRevenue > 0 ? Math.round((repeatStats.repeatRev / totalRevenue) * 100) : 0}% of total</div></div>
+            <div className="stat-card blue"><div className="stat-label">New Customer Revenue</div><div className="stat-value">{tzs(repeatStats.newRev)}</div><div className="stat-change up">{totalRevenue > 0 ? Math.round((repeatStats.newRev / totalRevenue) * 100) : 0}% of total</div></div>
+            <div className="stat-card yellow"><div className="stat-label">Avg per Customer</div><div className="stat-value">{customerRows.length > 0 ? tzs(Math.round(totalRevenue / customerRows.length)) : 'TZS 0'}</div><div className="stat-change up">Lifetime in period</div></div>
+          </div>
+
+          {/* Segment roll-up */}
+          {segmentRows.length > 1 && (
+            <div className="card" style={{ marginBottom: 20 }}>
+              <div className="card-header"><div className="card-title">By Segment</div><div className="card-sub">Revenue breakdown across customer segments</div></div>
+              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(segmentRows.length, 5)}, 1fr)`, gap: 12, marginTop: 12 }}>
+                {segmentRows.slice(0, 5).map((s, i) => {
+                  const pct = totalRevenue > 0 ? Math.round((s.revenue / totalRevenue) * 100) : 0
+                  return (
+                    <div key={i} style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: 12 }}>
+                      <div style={{ fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)', textTransform: 'uppercase', marginBottom: 6 }}>{s.segment}</div>
+                      <div style={{ fontFamily: 'var(--mono)', fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>{tzs(s.revenue)}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>{s.customerCount} customers · {pct}%</div>
+                      <div style={{ height: 4, background: 'var(--surface3)', borderRadius: 2, marginTop: 6 }}>
+                        <div style={{ height: '100%', width: `${pct}%`, background: 'var(--accent)', borderRadius: 2 }}></div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+    </>
+  )
+
+  const transactionSummary = (
+    <>
           {/* Target pulse bar */}
           {targetProgress.some(tp => tp.target.is_active) && (() => {
             const main = targetProgress.find(tp => tp.target.is_active)!
@@ -1216,8 +1201,144 @@ export default function SalesRegister({ onEdit }: Props = {}) {
             </div>
           )}
 
+    </>
+  )
+
+  return (
+    <div className="page compact-list-page">
+      {/* ── HEADER ──────────────────────────────────────── */}
+      <div className="page-header compact-list-heading">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div className="compact-list-desktop-only" style={{ width: 48, height: 48, borderRadius: 14, background: 'rgba(133,194,190,.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <svg width="24" height="24" fill="none" stroke="#85c2be" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+          </div>
+          <div>
+            <div className="page-title">Sales Register</div>
+            <div className="page-sub">Product performance, targets & comparisons · <span className="sync-dot"></span> Live</div>
+          </div>
+        </div>
+        {tab !== 'targets' && (
+          /* This row holds nine fixed-width controls: 2 dates + "to" + category
+             + the 3-way segmented toggle + product + customer + salesperson +
+             Load. That sums to ~1268px, but a 1280px laptop only leaves 1164px
+             after the 68px rail and 24px page padding. .page-actions is
+             flex-shrink: 0 and does not wrap, so the row pushed .page wider
+             than the screen. .page is overflow-y: auto, which makes overflow-x
+             compute to auto, and that is the left/right scrollbar on this page.
+             Other pages have shorter action rows, which is why only this one
+             does it. Wrapping to a second line costs nothing and removes it. */
+          <div className="page-actions compact-list-heading-options" style={{ flexWrap: 'wrap', flexShrink: 1, minWidth: 0, maxWidth: '100%', rowGap: 10 }}>
+            <MobileDisclosure label="Options">
+              <div className="compact-list-control-group">
+                <input type="date" aria-label="Start date" className="form-input" style={{ width: 140, padding: '6px 10px', fontSize: 12 }} value={fromDate} onChange={e => setFromDate(e.target.value)} />
+                <span style={{ color: 'var(--text3)', fontSize: 12 }}>to</span>
+                <input type="date" aria-label="End date" className="form-input" style={{ width: 140, padding: '6px 10px', fontSize: 12 }} value={toDate} onChange={e => setToDate(e.target.value)} />
+                <CategoryFilter value={filterCat} onChange={setFilterCat} style={{ width: 170 }} />
+                <div style={{ display: 'flex', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--r)', overflow: 'hidden' }}>
+                  <button onClick={() => setTypeFilter('all')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: typeFilter === 'all' ? 'var(--accent)' : 'transparent', color: typeFilter === 'all' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer' }}>All</button>
+                  <button title="Retail — walk-ins and cash-type customers" onClick={() => setTypeFilter('cash')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: typeFilter === 'cash' ? 'var(--green)' : 'transparent', color: typeFilter === 'cash' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer', borderLeft: '1px solid var(--border)' }}>Retail</button>
+                  <button title="Sales to wholesale customers" onClick={() => setTypeFilter('credit')} style={{ padding: '6px 12px', fontSize: 11, fontWeight: 600, background: typeFilter === 'credit' ? 'var(--blue)' : 'transparent', color: typeFilter === 'credit' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer', borderLeft: '1px solid var(--border)' }}>Wholesale</button>
+                </div>
+                {typeFilter === 'credit' && tab !== 'bundles' && <BrandsSalesFilter filter={brands} />}
+                {/* Type-to-search (Joe, 1 Oct): with a growing catalogue the
+                    dropdown was scrolling homework. Shared component with the
+                    Purchase voucher's line picker. */}
+                <ProductSearchSelect
+                  width={190}
+                  allLabel="All Products"
+                  placeholder="Product — type to search…"
+                  products={allProducts.length > 0 ? allProducts : productOptions.map(([id, name]) => ({ id, name }))}
+                  value={filterProduct}
+                  onChange={setFilterProduct}
+                />
+                <select className="form-input" style={{ width: 160, padding: '6px 10px', fontSize: 12 }} value={filterCustomer} onChange={e => setFilterCustomer(e.target.value)}>
+                  <option value="all">All Customers</option>
+                  {customerOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                </select>
+                <select className="form-input" style={{ width: 150, padding: '6px 10px', fontSize: 12 }} value={filterSalesperson} onChange={e => setFilterSalesperson(e.target.value)}>
+                  <option value="all">All Salespeople</option>
+                  {salespersonOptions.map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <button className="btn btn-primary btn-sm" onClick={() => { loadSales(); refreshBundles(); brands.reload() }}>Load</button>
+              </div>
+              {isMobile && tab === 'products' && (
+                <>
+                  <label>
+                    Sort products
+                    <select className="form-input" value={`${sortCol}:${sortDir}`} onChange={e => {
+                      const [column, direction] = e.target.value.split(':')
+                      setSortCol(column as keyof ProductRow)
+                      setSortDir(direction === 'asc' ? 'asc' : 'desc')
+                    }}>
+                      <option value="revenue:desc">Highest revenue</option>
+                      <option value="unitsSold:desc">Most units sold</option>
+                      <option value="avgPrice:desc">Highest average price</option>
+                      <option value="txCount:desc">Most transactions</option>
+                      {vis.canViewMargin && <option value="marginPct:desc">Highest margin</option>}
+                    </select>
+                  </label>
+                  {productSummary}
+                </>
+              )}
+              {isMobile && tab === 'customers' && (
+                <>
+                  <label>
+                    Sort customers
+                    <select className="form-input" value={`${custSortCol}:${custSortDir}`} onChange={e => {
+                      const [column, direction] = e.target.value.split(':')
+                      setCustSortCol(column as keyof CustomerRow)
+                      setCustSortDir(direction === 'asc' ? 'asc' : 'desc')
+                    }}>
+                      <option value="revenue:desc">Highest revenue</option>
+                      <option value="name:asc">Name A–Z</option>
+                      <option value="txCount:desc">Most transactions</option>
+                      <option value="unitsSold:desc">Most units sold</option>
+                    </select>
+                  </label>
+                  {customerSummary}
+                </>
+              )}
+              {isMobile && tab === 'transactions' && transactionSummary}
+            </MobileDisclosure>
+          </div>
+        )}
+        {dateError && (
+          <div style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, background: 'rgba(214,84,60,.12)', border: '1px solid var(--red)', color: 'var(--red)', fontSize: 12 }}>
+            {dateError}
+          </div>
+        )}
+        {loadError && (
+          <div style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, background: 'rgba(214,84,60,.12)', border: '1px solid var(--red)', color: 'var(--red)', fontSize: 12 }}>
+            {loadError} — the figures below are NOT current. Fix and press Load again.
+          </div>
+        )}
+      </div>
+
+      {/* ── TAB BAR ─────────────────────────────────────── */}
+      <div className="compact-list-tabs" style={{ display: 'flex', gap: 0, borderBottom: '1px solid var(--border)', marginBottom: 20, overflowX: 'auto' }}>
+        {TABS.map(t => (
+          <button key={t.key} onClick={() => setTab(t.key)} style={{
+            padding: '10px 18px', background: 'none', border: 'none', cursor: 'pointer',
+            borderBottom: tab === t.key ? '2px solid var(--accent)' : '2px solid transparent',
+            color: tab === t.key ? 'var(--accent)' : 'var(--text3)',
+            fontWeight: tab === t.key ? 600 : 400, fontSize: 13,
+            display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap'
+          }}>
+            <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d={t.icon}/></svg>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* ═══════════════════════════════════════════════════
+          TAB 1: TRANSACTIONS
+         ═══════════════════════════════════════════════════ */}
+      {tab === 'transactions' && (
+        <>
+          {!isMobile && transactionSummary}
+
           <div className="table-wrap">
-            <table>
+            <CompactRecordTable columns={['Date', 'Reference', 'Type', 'Customer', 'WhatsApp', 'Payment', lineScoped ? 'Matching (TZS)' : 'Total (TZS)', 'Status']}>
               <thead><tr>
                 <th>Date</th><th>Ref</th><th>Type</th><th>Customer</th><th>WhatsApp</th>
                 <th>Payment</th><th className="td-right">{lineScoped ? 'Matching (TZS)' : 'Total (TZS)'}</th><th>Status</th>
@@ -1228,8 +1349,8 @@ export default function SalesRegister({ onEdit }: Props = {}) {
                 ) : filtered.length === 0 ? (
                   <tr><td colSpan={8} style={{ textAlign: 'center', padding: '30px 0', color: 'var(--text3)' }}>No sales found for this period.</td></tr>
                 ) : (
-                  filtered.map((s, i) => (
-                    <tr key={i}>
+                  filtered.map(s => (
+                    <CompactRecordRow key={s.ref} title={s.customers?.name || s.ref} subtitle={s.customers?.name ? `${s.ref} · ${s.posting_date}` : s.posting_date}>
                       <td className="td-mono" style={{ color: 'var(--text3)', fontSize: 11 }}>{s.posting_date}</td>
                       <td className="td-mono td-amber">{s.ref}</td>
                       <td><span className={`pill ${regIsWholesale(s) ? 'pill-blue' : 'pill-green'}`} style={{ fontSize: 10 }}>{regIsWholesale(s) ? 'Wholesale' : 'Retail'}</span></td>
@@ -1238,10 +1359,10 @@ export default function SalesRegister({ onEdit }: Props = {}) {
                       <td><span className={`pill ${s.payment_method === 'cash' || s.payment_method?.includes('Cash') ? 'pill-green' : s.payment_method?.includes('Pesa') ? 'pill-blue' : 'pill-amber'}`}>{s.payment_method}</span></td>
                       <td className="td-right td-mono td-green">{scopedAmount(s).toLocaleString()}</td>
                       <td><span className={`pill ${s.status === 'posted' ? 'pill-green' : 'pill-yellow'}`}>{s.status}</span></td>
-                    </tr>
+                    </CompactRecordRow>
                   ))
                 )}
-                {!loading && filtered.length > 0 && (
+                {!isMobile && !loading && filtered.length > 0 && (
                   <>
                     <tr style={{ background: 'var(--surface2)', fontWeight: 700 }}>
                       <td colSpan={6} className="td-bold">TOTALS — {filtered.length} transactions</td>
@@ -1271,7 +1392,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
                   </>
                 )}
               </tbody>
-            </table>
+            </CompactRecordTable>
           </div>
         </>
       )}
@@ -1281,36 +1402,10 @@ export default function SalesRegister({ onEdit }: Props = {}) {
          ═══════════════════════════════════════════════════ */}
       {tab === 'products' && (
         <>
-          <div className="grid g4" style={{ marginBottom: 20 }}>
-            <div className="stat-card green"><div className="stat-label">Products Sold</div><div className="stat-value">{productRows.length}</div><div className="stat-change up">Unique SKUs</div></div>
-            <div className="stat-card amber"><div className="stat-label">Total Units</div><div className="stat-value">{totalProductUnits.toLocaleString()}</div><div className="stat-change up">{productCartonUpc >= 2 ? `Items sold · ${fmtCartonBreakdown(totalProductUnits, productCartonUpc)}` : 'Items sold'}</div></div>
-            <div className="stat-card blue"><div className="stat-label">Revenue</div><div className="stat-value">{tzs(totalProductRevenue)}</div><div className="stat-change up">Product sales</div></div>
-            <div className="stat-card green"><div className="stat-label">Gross Margin</div><div className="stat-value">{vis.margin(totalProductRevenue > 0 ? (totalProductMargin / totalProductRevenue) * 100 : 0)}</div><div className="stat-change up">{vis.canViewMargin ? tzs(totalProductMargin) : HIDDEN}</div></div>
-          </div>
-
-          {/* Top 5 visual bar chart */}
-          {productRows.length > 0 && (
-            <div className="card" style={{ marginBottom: 20 }}>
-              <div className="card-title" style={{ marginBottom: 14 }}>Top 5 Products by Revenue</div>
-              {productRows.slice(0, 5).map((r, i) => {
-                const pct = totalProductRevenue > 0 ? (r.revenue / totalProductRevenue) * 100 : 0
-                return (
-                  <div key={i} style={{ marginBottom: 10 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                      <span style={{ fontWeight: 600 }}>{i + 1}. {r.name}</span>
-                      <span style={{ fontFamily: 'var(--mono)', color: 'var(--green)' }}>{tzs(r.revenue)} · {(r.unitsPerCarton || 0) >= 2 ? fmtDualQty(r.unitsSold, r.unitsPerCarton) : `${r.unitsSold.toLocaleString()} units`}</span>
-                    </div>
-                    <div style={{ height: 6, background: 'var(--surface3)', borderRadius: 3 }}>
-                      <div style={{ height: '100%', width: `${pct}%`, background: 'var(--accent)', borderRadius: 3, transition: 'width .4s ease' }}></div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
+          {!isMobile && productSummary}
 
           <div className="table-wrap">
-            <table>
+            <CompactRecordTable columns={['Rank', 'SKU', 'Product', 'Category', 'Units', 'Revenue (TZS)', 'Cost', 'Margin', 'Average price', 'Sales']}>
               <thead><tr>
                 <th style={{ width: 40 }}>#</th>
                 <th style={{ cursor: 'pointer' }} onClick={() => handleSort('sku')}>SKU{sortIcon('sku')}</th>
@@ -1330,7 +1425,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
                   <tr><td colSpan={10} style={{ textAlign: 'center', padding: '30px 0', color: 'var(--text3)' }}>No product sales found for this period.</td></tr>
                 ) : (
                   productRows.map((r, i) => (
-                    <tr key={r.productId}>
+                    <CompactRecordRow key={r.productId} title={r.name} subtitle={r.sku}>
                       <td style={{ fontFamily: 'var(--mono)', fontSize: 11, color: 'var(--text3)' }}>{i + 1}</td>
                       <td className="td-mono td-amber" style={{ fontSize: 11 }}>{r.sku}</td>
                       <td className="td-bold" style={{ fontSize: 12 }}>{r.name}</td>
@@ -1341,10 +1436,10 @@ export default function SalesRegister({ onEdit }: Props = {}) {
                       <td className="td-right" style={{ fontFamily: 'var(--mono)', color: !vis.canViewMargin ? 'var(--text3)' : r.marginPct >= 40 ? 'var(--green)' : r.marginPct >= 20 ? 'var(--yellow)' : 'var(--red)' }}>{vis.margin(r.marginPct)}</td>
                       <td className="td-right td-mono">{r.avgPrice.toLocaleString()}</td>
                       <td className="td-right td-mono" style={{ color: 'var(--text3)' }}>{r.txCount}</td>
-                    </tr>
+                    </CompactRecordRow>
                   ))
                 )}
-                {!loading && productRows.length > 0 && (
+                {!isMobile && !loading && productRows.length > 0 && (
                   <tr style={{ background: 'var(--surface2)', fontWeight: 700 }}>
                     <td colSpan={4} className="td-bold">TOTALS — {productRows.length} products</td>
                     <td className="td-right td-mono">{totalProductUnits.toLocaleString()}</td>
@@ -1355,7 +1450,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
                   </tr>
                 )}
               </tbody>
-            </table>
+            </CompactRecordTable>
           </div>
         </>
       )}
@@ -1365,35 +1460,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
          ═══════════════════════════════════════════════════ */}
       {tab === 'customers' && (
         <>
-          {/* Repeat vs New split */}
-          <div className="grid mobile-metric-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 20 }}>
-            <div className="stat-card green"><div className="stat-label">Total Customers</div><div className="stat-value">{customerRows.length}</div><div className="stat-change up">{repeatStats.repeatCount} repeat · {repeatStats.newCount} new</div></div>
-            <div className="stat-card amber"><div className="stat-label">Repeat Revenue</div><div className="stat-value">{tzs(repeatStats.repeatRev)}</div><div className="stat-change up">{totalRevenue > 0 ? Math.round((repeatStats.repeatRev / totalRevenue) * 100) : 0}% of total</div></div>
-            <div className="stat-card blue"><div className="stat-label">New Customer Revenue</div><div className="stat-value">{tzs(repeatStats.newRev)}</div><div className="stat-change up">{totalRevenue > 0 ? Math.round((repeatStats.newRev / totalRevenue) * 100) : 0}% of total</div></div>
-            <div className="stat-card yellow"><div className="stat-label">Avg per Customer</div><div className="stat-value">{customerRows.length > 0 ? tzs(Math.round(totalRevenue / customerRows.length)) : 'TZS 0'}</div><div className="stat-change up">Lifetime in period</div></div>
-          </div>
-
-          {/* Segment roll-up */}
-          {segmentRows.length > 1 && (
-            <div className="card" style={{ marginBottom: 20 }}>
-              <div className="card-header"><div className="card-title">By Segment</div><div className="card-sub">Revenue breakdown across customer segments</div></div>
-              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(segmentRows.length, 5)}, 1fr)`, gap: 12, marginTop: 12 }}>
-                {segmentRows.slice(0, 5).map((s, i) => {
-                  const pct = totalRevenue > 0 ? Math.round((s.revenue / totalRevenue) * 100) : 0
-                  return (
-                    <div key={i} style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: 12 }}>
-                      <div style={{ fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)', textTransform: 'uppercase', marginBottom: 6 }}>{s.segment}</div>
-                      <div style={{ fontFamily: 'var(--mono)', fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>{tzs(s.revenue)}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>{s.customerCount} customers · {pct}%</div>
-                      <div style={{ height: 4, background: 'var(--surface3)', borderRadius: 2, marginTop: 6 }}>
-                        <div style={{ height: '100%', width: `${pct}%`, background: 'var(--accent)', borderRadius: 2 }}></div>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
+          {!isMobile && customerSummary}
 
           {/* Search */}
           <div style={{ display: 'flex', gap: 10, marginBottom: 14, alignItems: 'center' }}>
@@ -1403,7 +1470,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
 
           {/* Customer table */}
           <div className="table-wrap">
-            <table>
+            <CompactRecordTable columns={['Customer', 'WhatsApp', 'Segment', 'Transactions', 'Units', 'Cash', 'Credit', 'Revenue', 'Margin', 'Last purchase']}>
               <thead>
                 <tr>
                   <th onClick={() => { if (custSortCol === 'name') setCustSortDir(d => d === 'desc' ? 'asc' : 'desc'); else { setCustSortCol('name'); setCustSortDir('asc') } }} style={{ cursor: 'pointer' }}>Customer{custSortCol === 'name' ? (custSortDir === 'desc' ? ' ▼' : ' ▲') : ''}</th>
@@ -1423,8 +1490,8 @@ export default function SalesRegister({ onEdit }: Props = {}) {
                   <tr><td colSpan={10} style={{ textAlign: 'center', padding: '30px 0', color: 'var(--text3)' }}>Loading...</td></tr>
                 ) : filteredCustomerRows.length === 0 ? (
                   <tr><td colSpan={10} style={{ textAlign: 'center', padding: '30px 0', color: 'var(--text3)' }}>No customers found for this period.</td></tr>
-                ) : filteredCustomerRows.map((c, i) => (
-                  <tr key={i} onClick={() => openCustomerLedger(c)} style={{ cursor: 'pointer' }} onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface2)')} onMouseLeave={e => (e.currentTarget.style.background = '')}>
+                ) : filteredCustomerRows.map(c => (
+                  <CompactRecordRow key={c.customerId} title={c.name} openLabel="Customer ledger" onOpen={() => openCustomerLedger(c)} style={{ cursor: 'pointer' }} onMouseEnter={e => (e.currentTarget.style.background = 'var(--surface2)')} onMouseLeave={e => (e.currentTarget.style.background = '')}>
                     <td className="td-bold">{c.name}{c.txCount > 1 && !c.isGuest && <span style={{ fontSize: 9, color: 'var(--green)', marginLeft: 6, fontWeight: 600 }}>● REPEAT</span>}{c.isGuest && <span style={{ fontSize: 9, color: 'var(--blush, #e8a0a8)', marginLeft: 6, fontWeight: 600 }}>● GUEST · ANONYMOUS</span>}{c.customerId.startsWith('__walkin_') && <span style={{ fontSize: 9, color: 'var(--text3)', marginLeft: 6, fontWeight: 500 }}>Walk-in</span>}</td>
                     <td className="td-mono" style={{ color: 'var(--wa)', fontSize: 11 }}>{c.whatsapp || '—'}</td>
                     <td><span className="pill pill-gray" style={{ fontSize: 10 }}>{c.segment}</span></td>
@@ -1435,9 +1502,9 @@ export default function SalesRegister({ onEdit }: Props = {}) {
                     <td className="td-right td-mono td-green" style={{ fontWeight: 700 }}>{c.revenue.toLocaleString()}</td>
                     <td className="td-right td-mono" style={{ color: 'var(--text3)' }}>{vis.margin(c.marginPct)}</td>
                     <td className="td-right td-mono" style={{ fontSize: 11, color: 'var(--text3)' }}>{c.lastPurchase}</td>
-                  </tr>
+                  </CompactRecordRow>
                 ))}
-                {!loading && filteredCustomerRows.length > 0 && (
+                {!isMobile && !loading && filteredCustomerRows.length > 0 && (
                   <tr style={{ background: 'var(--surface2)', fontWeight: 700 }}>
                     <td colSpan={3} className="td-bold">TOTALS — {filteredCustomerRows.length} customers</td>
                     <td className="td-right td-mono">{filteredCustomerRows.reduce((s, c) => s + c.txCount, 0)}</td>
@@ -1449,7 +1516,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
                   </tr>
                 )}
               </tbody>
-            </table>
+            </CompactRecordTable>
           </div>
 
           {/* Top 5 / Bottom 5 */}
