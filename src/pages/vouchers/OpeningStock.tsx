@@ -162,11 +162,11 @@ export default function OpeningStock({ onNav }: Props) {
         <div className="card-title" style={{ marginBottom: 14 }}>Products — Enter Quantities and Costs</div>
         <div style={{ fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)', marginBottom: 12 }}>PRODUCT · QTY ON HAND · COST PRICE · VALUE</div>
         {lines.map((line, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 80px 130px 130px', gap: 8, marginBottom: 8, alignItems: 'center' }}>
+          <div className="mobile-line-grid" key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 80px 130px 130px', gap: 8, marginBottom: 8, alignItems: 'center' }}>
             <div style={{ fontSize: 13, fontWeight: 600, padding: '8px 4px' }}>{line.name}</div>
-            <input type="number" className="form-input" style={{ textAlign: 'center', fontWeight: 700 }} min={0} value={line.qty} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 0)} disabled={alreadyPosted} />
-            <input type="number" className="form-input" style={{ fontFamily: 'var(--mono)', textAlign: 'right' }} value={line.cost} onChange={e => updateLine(i, 'cost', parseFloat(e.target.value) || 0)} disabled={alreadyPosted} />
-            <div style={{ fontFamily: 'var(--mono)', fontSize: 12, textAlign: 'right', padding: '8px 12px', background: 'var(--surface2)', borderRadius: 'var(--r)', color: 'var(--green)' }}>{tzs(line.amount)}</div>
+            <label className="mobile-voucher-field"><span className="mobile-field-caption">Quantity on hand</span><input type="number" className="form-input" style={{ textAlign: 'center', fontWeight: 700 }} min={0} value={line.qty} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 0)} disabled={alreadyPosted} /></label>
+            <label className="mobile-voucher-field"><span className="mobile-field-caption">Cost price</span><input type="number" className="form-input" style={{ fontFamily: 'var(--mono)', textAlign: 'right' }} value={line.cost} onChange={e => updateLine(i, 'cost', parseFloat(e.target.value) || 0)} disabled={alreadyPosted} /></label>
+            <div className="mobile-voucher-field"><span className="mobile-field-caption">Stock value</span><div style={{ fontFamily: 'var(--mono)', fontSize: 12, textAlign: 'right', padding: '8px 12px', background: 'var(--surface2)', borderRadius: 'var(--r)', color: 'var(--green)' }}>{tzs(line.amount)}</div></div>
           </div>
         ))}
         <div style={{ borderTop: '1px solid var(--border)', marginTop: 14, paddingTop: 12, display: 'flex', justifyContent: 'space-between', fontSize: 16, fontWeight: 800 }}>

@@ -116,7 +116,7 @@ export default function CircleOverview({ onNav }: { onNav: (p: Page) => void }) 
         {tile('send', o.weekly_subscribers, 'subscribed to weekly lessons', undefined, seesMembers ? () => members('weekly') : undefined)}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 12 }}>
+      <div className="mobile-stack-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 12 }}>
         <div style={{ ...card, marginBottom: 0 }}>
           <div style={h2}>Who is answering</div>
           <div style={{ ...muted, margin: '4px 0 14px' }}>Answers in the last 30 days. The aim is mothers answering each other, with the midwife adding to it.</div>

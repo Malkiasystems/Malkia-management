@@ -273,22 +273,22 @@ export default function GRN({ onNav }: Props) {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-title" style={{ marginBottom: 14 }}>Items Received</div>
-        <div className="table-wrap" style={{ marginBottom: 8 }}>
-          <table>
-            <thead><tr><th>Product</th><th style={{ width: 80, textAlign: 'center' }}>Qty</th><th style={{ textAlign: 'right', width: 150 }}>Unit Cost (TZS)</th><th style={{ textAlign: 'right', width: 150 }}>Amount (TZS)</th><th style={{ width: 40 }}></th></tr></thead>
-            <tbody>
+        <div className="table-wrap voucher-line-table" style={{ marginBottom: 8 }}>
+          <table role="table">
+            <thead role="rowgroup"><tr role="row"><th role="columnheader">Product</th><th role="columnheader" style={{ width: 80, textAlign: 'center' }}>Qty</th><th role="columnheader" style={{ textAlign: 'right', width: 150 }}>Unit Cost (TZS)</th><th role="columnheader" style={{ textAlign: 'right', width: 150 }}>Amount (TZS)</th><th role="columnheader" style={{ width: 40 }}></th></tr></thead>
+            <tbody role="rowgroup">
               {lines.map((line, i) => (
-                <tr key={i}>
-                  <td>
-                    <select className="form-input" style={{ fontSize: 12, padding: '6px 8px' }} value={line.productId} onChange={e => updateLine(i, 'productId', e.target.value)}>
+                <tr role="row" key={i}>
+                  <td role="cell" data-mobile-label="Product" className="mobile-full-field">
+                    <select aria-label="Product" className="form-input" style={{ fontSize: 12, padding: '6px 8px' }} value={line.productId} onChange={e => updateLine(i, 'productId', e.target.value)}>
                       <option value="">— Select product —</option>
                       {products.map(p => <option key={p.id} value={p.id}>{p.name} (Current stock: {p.qty_on_hand})</option>)}
                     </select>
                   </td>
-                  <td><input type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'center' }} value={line.qty} min={1} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} /></td>
-                  <td><input type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)' }} value={line.unitCost} onChange={e => updateLine(i, 'unitCost', parseFloat(e.target.value) || 0)} /></td>
-                  <td style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--text)' }}>{line.amount.toLocaleString()}</td>
-                  <td><button onClick={() => setLines(lines.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 14 }}>×</button></td>
+                  <td role="cell" data-mobile-label="Quantity"><input aria-label="Quantity" type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'center' }} value={line.qty} min={1} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} /></td>
+                  <td role="cell" data-mobile-label="Unit cost (TZS)"><input aria-label="Unit cost (TZS)" type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)' }} value={line.unitCost} onChange={e => updateLine(i, 'unitCost', parseFloat(e.target.value) || 0)} /></td>
+                  <td role="cell" data-mobile-label="Amount (TZS)" style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--text)' }}>{line.amount.toLocaleString()}</td>
+                  <td role="cell"><button aria-label="Remove line" onClick={() => setLines(lines.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 14 }}>×</button></td>
                 </tr>
               ))}
             </tbody>

@@ -18,6 +18,7 @@ import { useUserLocation } from '../../lib/useUserLocation'
 import { useAuth } from '../../lib/useAuth'
 import { useSettings } from '../../lib/settingsLoader'
 import { printHtmlDocument } from '../../lib/printDocument'
+import './SalesInvoice.css'
 
 interface Props {
   onNav: (p: Page) => void
@@ -754,8 +755,9 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
 
   return (
     <>
-    <VoucherPage title="Sales Invoice" icon="" subtitle="Credit sale — creates open AR · Stock deducted · Customer ledger updated"
+    <VoucherPage className="sales-invoice-page" mobilePostInBody title="Sales Invoice" icon="" subtitle="Credit sale — creates open AR · Stock deducted · Customer ledger updated"
       color="rgba(0,229,160,.12)" onPost={post}
+      onDraft={editVoucherId || !form.ref ? undefined : () => saveDraft({ form, lines, selectedCust, locationCode, salespersonId })}
       postLabel={posting ? 'Posting…' : 'Post Invoice'}
       postDisabled={!selectedCust || posting}
       postDisabledReason={!selectedCust ? 'Select a registered customer before posting. Walk-in or typed names are not accepted on wholesale invoices.' : undefined}
@@ -772,15 +774,14 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         />
       )}
 
-      {/* Two-pane working layout (Cash Sale style): build on the left,
-          terms + payment + review as a sticky summary rail on the right. */}
-      <div className="si-2pane" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.7fr) minmax(310px, 1fr)', gap: 14, alignItems: 'start' }}>
+      {/* The invoice builder and summary sit side by side on wide screens. */}
+      <div className="si-2pane">
         <div style={{ minWidth: 0 }}>
 
       {/* ── CUSTOMER SELECTION (full width hero) ─────────────────────────── */}
       <div className="card" style={{ marginBottom: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-          <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="card-title si-customer-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             Bill To
             {selectedCust?.credit_tier && (
               <span style={{ fontSize: 9.5, fontFamily: 'var(--mono)', padding: '2px 7px', borderRadius: 5, background: 'var(--accent-dim)', color: 'var(--accent)' }}>
@@ -807,7 +808,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
           /* Customer search */
           <div ref={dropRef} style={{ position: 'relative' }}>
             {/* Requirement notice — explains why free-text won't work */}
-            <div style={{
+            <div className="si-customer-notice" style={{
               display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10,
               padding: '8px 12px', background: 'var(--accent-dim)',
               border: '1px solid var(--accent)', borderRadius: 8,
@@ -853,7 +854,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                 </svg>
               </button>
               <input className="form-input" style={{ paddingLeft: 44, fontSize: 14, height: 48 }}
-                placeholder="Click the person icon to browse, or type to filter by name / company / WHL/DEB number…"
+                aria-label="Search customers by name, company, or customer number"
+                placeholder="Search customers"
                 value={form.customer}
                 onChange={e => searchCustomer(e.target.value)}
               />
@@ -944,7 +946,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         ) : (
           /* Selected customer card */
           <div style={{ background: 'var(--surface2)', borderRadius: 10, padding: '14px 18px' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 16, alignItems: 'start' }}>
+            <div className="si-selected-customer">
               <div>
                 <div style={{ fontFamily: 'var(--display)', fontSize: 18, fontWeight: 800, color: 'var(--text)', marginBottom: 2 }}>
                   {selectedCust.company || selectedCust.name}
@@ -964,8 +966,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
               </div>
 
               {/* Credit info panel */}
-              <div style={{ textAlign: 'right', minWidth: 200 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px 16px', marginBottom: 8 }}>
+              <div className="si-customer-credit">
+                <div className="si-credit-grid">
                   {[
                     { label: 'Outstanding AR', val: tzs(selectedCust.balance || 0), color: (selectedCust.balance||0) > 0 ? 'var(--red)' : 'var(--green)' },
                     { label: 'Credit Limit', val: selectedCust.credit_limit > 0 ? tzs(selectedCust.credit_limit) : 'Unlimited' },
@@ -1058,7 +1060,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                       <>
                         <input
                           className="form-input"
-                          placeholder="Type to search product by name or SKU…"
+                          aria-label="Search products by name or SKU"
+                          placeholder="Search product or SKU"
                           value={search ?? ''}
                           onChange={e => setProductSearch(s => ({ ...s, [i]: e.target.value }))}
                           onFocus={() => setProductSearch(s => ({ ...s, [i]: s[i] ?? '' }))}
@@ -1139,7 +1142,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
 
                 {/* Qty / price / discount row — only when a product is picked */}
                 {selectedProd && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 1fr auto auto', gap: 10, marginTop: 10, alignItems: 'end' }}>
+                  <div className="si-line-amounts">
                     <div>
                       <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginBottom: 4 }}>
                         <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase' }}>Qty</div>
@@ -1208,8 +1211,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                         placeholder="0"
                         style={{ fontFamily: 'var(--mono)', fontSize: 13, textAlign: 'right' }} />
                     </div>
-                    <div style={{ alignSelf: 'end', marginBottom: 10, fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)' }}>=</div>
-                    <div style={{ alignSelf: 'end', textAlign: 'right', paddingBottom: 8 }}>
+                    <div className="si-line-equals" aria-hidden="true" style={{ alignSelf: 'end', marginBottom: 10, fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)' }}>=</div>
+                    <div className="si-line-total">
                       <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', marginBottom: 2 }}>Line Total</div>
                       <div style={{ fontFamily: 'var(--mono)', fontSize: 15, fontWeight: 700, color: 'var(--green)' }}>
                         {tzs(line.amount)}
@@ -1242,7 +1245,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         <StepHeader title="Invoice Terms" />
 
         {/* Essentials — the only fields most invoices ever need */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 10 }}>
+        <div className="si-fields si-terms-fields">
           {[
             { label: 'Invoice No', content: <input className="form-input" value={form.ref} readOnly style={{ fontFamily: 'var(--mono)', fontWeight: 700, color: 'var(--accent)', background: 'var(--surface2)', cursor: 'default' }} /> },
             { label: 'Date', content: <input type="date" className="form-input" value={form.date} onChange={e => set('date', e.target.value)} /> },
@@ -1252,10 +1255,10 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
               </select>
             )},
           ].map(item => (
-            <div key={item.label} style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px' }}>
-              <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{item.label}</div>
+            <label key={item.label} style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px' }}>
+              <span style={{ display: 'block', fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{item.label}</span>
               {item.content}
-            </div>
+            </label>
           ))}
         </div>
 
@@ -1277,12 +1280,9 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         {/* More options — due date, salesperson, PO, delivery, notes */}
         <button
           type="button"
+          className="si-more-options"
           onClick={() => setShowMore(v => !v)}
-          style={{
-            marginTop: 14, fontSize: 12, fontWeight: 600, color: 'var(--accent)',
-            background: 'none', border: 'none', cursor: 'pointer', padding: 0,
-            display: 'flex', alignItems: 'center', gap: 6,
-          }}>
+          aria-expanded={showMore}>
           <span style={{ fontSize: 15, lineHeight: 1, width: 12, textAlign: 'center' }}>{showMore ? '−' : '+'}</span>
           {showMore ? 'Hide options' : 'More options'}
           <span style={{ fontSize: 10, color: 'var(--text3)', fontWeight: 400 }}>due date · salesperson · PO · delivery · notes</span>
@@ -1290,7 +1290,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
 
         {showMore && (
           <div style={{ marginTop: 12 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+            <div className="si-fields si-extra-fields">
               <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px' }}>
                 <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>Due Date</div>
                 <input type="date" className="form-input" value={form.dueDate} onChange={e => set('dueDate', e.target.value)} />
@@ -1392,7 +1392,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
           <span><strong>Paid in advance — hold for approval.</strong> The invoice still posts and deducts stock, but it will not appear in Dispatch until a CEO or admin confirms the money has hit the bank.</span>
         </label>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr 1fr', gap: 10 }}>
+        <div className="si-fields si-payment-fields">
           <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px' }}>
             <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
               Amount Paid Now (TZS)
@@ -1520,7 +1520,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
       </div>
 
       {/* ═══ STEP 4: REVIEW & POST ══════════════════════════════════════════ */}
-      <div className="card" style={{ marginBottom: 100 /* space for sticky footer */ }}>
+      <div className="card si-review voucher-review">
         <StepHeader num={4} title="Review & Post" helper="Check totals, then post to create the invoice, update AR, and deduct stock" />
 
         {/* Totals — right-aligned block */}
@@ -1535,7 +1535,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
               <span style={{ fontFamily: 'var(--mono)' }}>{vat.toLocaleString()}</span>
             </div>
           )}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8, paddingTop: 10, borderTop: '2px solid var(--accent)' }}>
+          <div className="si-review-total" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 8, paddingTop: 10, borderTop: '2px solid var(--accent)' }}>
             <span style={{ fontSize: 14, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.5 }}>Total Due</span>
             <span style={{ fontFamily: 'var(--mono)', fontSize: 24, fontWeight: 800, color: 'var(--green)' }}>TZS {subtotal.toLocaleString()}</span>
           </div>
@@ -1575,17 +1575,9 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         </div>
       </div>
 
-      {/* ═══ STICKY FOOTER — always visible action bar ══════════════════════ */}
-      <div style={{
-        position: 'fixed', bottom: 0, left: 'var(--sidebar-w, 240px)', right: 0,
-        background: 'var(--surface)',
-        borderTop: '1px solid var(--border)',
-        padding: '12px 24px',
-        display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        gap: 16, zIndex: 30,
-        boxShadow: '0 -8px 24px rgba(0,0,0,.25)',
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+      {/* Fixed on desktop, in the review flow on phones. */}
+      <div className="si-post-bar voucher-post-bar">
+        <div className="si-post-summary">
           <div>
             <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Invoice Total</div>
             <div style={{ fontFamily: 'var(--mono)', fontSize: 20, fontWeight: 800, color: 'var(--green)' }}>
@@ -1599,7 +1591,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
             const isFull = balance <= 0.5
             return (
               <>
-                <div style={{ width: 1, height: 36, background: 'var(--border)' }} />
+                <div className="si-post-divider" aria-hidden="true" />
                 <div>
                   <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Paid Now</div>
                   <div style={{ fontFamily: 'var(--mono)', fontSize: 16, fontWeight: 700, color: 'var(--accent)' }}>
@@ -1617,8 +1609,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
               </>
             )
           })()}
-          <div style={{ width: 1, height: 36, background: 'var(--border)' }} />
-          <div style={{ fontSize: 11, color: 'var(--text3)', minWidth: 0 }}>
+          <div className="si-post-divider" aria-hidden="true" />
+          <div className="si-post-status">
             {!selectedCust ? (
               <span style={{ color: 'var(--yellow)' }}>⚠ Pick a customer first</span>
             ) : lines.every(l => !l.productId) ? (
@@ -1637,7 +1629,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
             )}
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div className="si-post-action">
           <div style={{ fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)', display: 'none' }} className="kbd-hint">
             Ctrl+Enter
           </div>
@@ -1668,8 +1660,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
 
     {/* ── INVOICE MODAL ────────────────────────────────────────────────── */}
     {showInvoice && lastInvoice && (
-      <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.88)', display: 'flex', flexDirection: 'column', zIndex: 9999 }}>
-        <div style={{ background: 'var(--surface)', borderBottom: '1px solid var(--border)', padding: '12px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+      <div className="voucher-modal-overlay voucher-document" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.88)', display: 'flex', flexDirection: 'column', zIndex: 9999 }}>
+        <div className="voucher-mobile-toolbar" style={{ background: 'var(--surface)', borderBottom: '1px solid var(--border)', padding: '12px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
           <div style={{ fontFamily: 'var(--display)', fontSize: 14, fontWeight: 700 }}>Invoice — {lastInvoice.ref}</div>
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="btn btn-primary" onClick={() => {

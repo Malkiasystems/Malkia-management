@@ -1,3 +1,4 @@
+import MobileDisclosure from '../../components/MobileDisclosure'
 import { StockVoucher } from '../../lib/stockVoucher'
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
@@ -799,7 +800,7 @@ export default function ImportOrder({ onNav }: Props) {
       )}
 
       {/* Summary cards */}
-      <div style={{display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:10,marginBottom:20}}>
+      <div className="mobile-metric-grid" style={{display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:10,marginBottom:20}}>
         {[
           {label:'Order Total',val:tzs(activeOrder.total_tzs),sub:activeOrder.currency==='TZS'?'Local supplier':`${activeOrder.currency} ${activeOrder.total_usd.toLocaleString()} @ ${activeOrder.fx_rate}`,color:'var(--text)'},
           {label:'Supplier Paid',val:tzs(supplierPaid),sub:`${paidPct}%`,color:supplierPaid>=activeOrder.total_tzs?'var(--green)':'var(--yellow)'},
@@ -1069,25 +1070,27 @@ export default function ImportOrder({ onNav }: Props) {
     <div className="page-actions"><button className="btn btn-ghost btn-sm" onClick={loadAll} style={{display:'flex',alignItems:'center',gap:6}}><Ic n="refresh"/> Refresh</button>
     <button className="btn btn-primary btn-sm" onClick={()=>{setForm({supplier:'',orderDate:today(),expectedReady:'',currency:'USD',fxRate:'2500',notes:''});setLines([{...EMPTY_LINE}]);setView('create')}} style={{display:'flex',alignItems:'center',gap:6}}><Ic n="plus" s={13}/> New Import Order</button></div></div>
 
-    <div className="shortcut-bar">
-      {[
-        { icon: 'M3 21h18M3 7v1a3 3 0 0 0 6 0V7m0 1a3 3 0 0 0 6 0V7m0 1a3 3 0 0 0 6 0V7H3l2-4h14l2 4 M5 21V10.7 M19 21V10.7', label: 'Suppliers', page: 'suppliers' as Page },
-        { icon: 'M1 3h15v13H1zM16 8h7v13H8v-5', label: 'GRN', page: 'grn' as Page },
-        { icon: 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', label: 'Inventory', page: 'inventory' as Page },
-        { icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8', label: 'Purchase Invoice', page: 'purchase-invoice' as Page },
-        { icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', label: 'Purchase Register', page: 'purchase-register' as Page },
-      ].map((s, i) => (
-        <button key={i} className="shortcut-btn" onClick={() => onNav(s.page)}>
-          <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}><path d={s.icon}/></svg>
-          {s.label}
-          <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-        </button>
-      ))}
-    </div>
+    <MobileDisclosure label="Shortcuts">
+      <div className="shortcut-bar">
+        {[
+          { icon: 'M3 21h18M3 7v1a3 3 0 0 0 6 0V7m0 1a3 3 0 0 0 6 0V7m0 1a3 3 0 0 0 6 0V7H3l2-4h14l2 4 M5 21V10.7 M19 21V10.7', label: 'Suppliers', page: 'suppliers' as Page },
+          { icon: 'M1 3h15v13H1zM16 8h7v13H8v-5', label: 'GRN', page: 'grn' as Page },
+          { icon: 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', label: 'Inventory', page: 'inventory' as Page },
+          { icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8', label: 'Purchase Invoice', page: 'purchase-invoice' as Page },
+          { icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', label: 'Purchase Register', page: 'purchase-register' as Page },
+        ].map((s, i) => (
+          <button key={i} className="shortcut-btn" onClick={() => onNav(s.page)}>
+            <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}><path d={s.icon}/></svg>
+            {s.label}
+            <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        ))}
+      </div>
+    </MobileDisclosure>
 
     {/* KPI tiles */}
     {orders.length > 0 && (
-      <div style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:12,marginBottom:18}}>
+      <div className="mobile-stack-grid" style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:12,marginBottom:18}}>
         <div className="card" style={{padding:'14px 16px'}}>
           <div style={{fontSize:9,fontFamily:'var(--mono)',color:'var(--text3)',textTransform:'uppercase',letterSpacing:1,marginBottom:6}}>Active Orders</div>
           <div style={{fontFamily:'var(--mono)',fontSize:22,fontWeight:800,color:'var(--accent)'}}>{counts.active}</div>

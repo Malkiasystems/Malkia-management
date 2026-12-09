@@ -74,7 +74,7 @@ export default function HRMEvents({ onNav: _onNav, hrmMode, canManage }: HRMProp
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
+      <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
         <div className="card" style={{ padding: 14, textAlign: 'center', borderLeft: '3px solid #6366f1' }}><div style={{ fontSize: 22, fontWeight: 900, color: '#6366f1' }}>{upcoming.length}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Upcoming</div></div>
         <div className="card" style={{ padding: 14, textAlign: 'center', borderLeft: '3px solid #f59e0b' }}><div style={{ fontSize: 22, fontWeight: 900, color: '#f59e0b' }}>{birthdays.length}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Birthdays This Month</div></div>
         <div className="card" style={{ padding: 14, textAlign: 'center', borderLeft: '3px solid var(--accent)' }}><div style={{ fontSize: 18, fontWeight: 900, color: 'var(--accent)' }}>{totalBudget >= 1000000 ? (totalBudget / 1000000).toFixed(1) + 'M' : (totalBudget / 1000).toFixed(0) + 'K'}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Total Budget</div></div>

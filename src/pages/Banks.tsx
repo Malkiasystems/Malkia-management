@@ -857,7 +857,7 @@ export default function Banks({ onNav }: Props) {
                     )}
 
                     {/* Period stats */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+                    <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
                       {[
                         { label: 'Money In', value: totalIn, color: 'var(--green)', icon: 'arrow-in' },
                         { label: 'Money Out', value: totalOut, color: 'var(--red)', icon: 'arrow-out' },

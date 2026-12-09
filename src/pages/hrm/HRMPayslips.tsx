@@ -680,7 +680,7 @@ export default function HRMPayslips({ onNav, hrmMode = 'company', linkedEmployee
 
       {/* KPI strip */}
       {!loading && lines.length > 0 && !isSelfMode && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 18 }}>
+        <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 18 }}>
           <div className="card" style={{ padding: 14, textAlign: 'center', borderLeft: '3px solid #6366f1' }}><div style={{ fontSize: 18, fontWeight: 900, color: '#6366f1' }}>{fmt(totals.gross)}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Total Gross</div></div>
           <div className="card" style={{ padding: 14, textAlign: 'center', borderLeft: '3px solid #ef4444' }}><div style={{ fontSize: 18, fontWeight: 900, color: '#ef4444' }}>{fmt(totals.paye)}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Total PAYE</div></div>
           <div className="card" style={{ padding: 14, textAlign: 'center', borderLeft: '3px solid #f59e0b' }}><div style={{ fontSize: 18, fontWeight: 900, color: '#f59e0b' }}>{fmt(totals.nssf)}</div><div style={{ fontSize: 10, color: 'var(--text3)' }}>Total NSSF</div></div>

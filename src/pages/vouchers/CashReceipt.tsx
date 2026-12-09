@@ -515,7 +515,7 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
         <div style={{ fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 }}>
           What kind of receipt is this?
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+        <div className="mobile-stack-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           {([
             { key: 'customer', title: 'Customer Receipt',          sub: 'One customer · Settles open invoices · Reduces AR',         color: '#00e5a0' },
             { key: 'batch',    title: 'Customer Receipt — Batch',  sub: 'Many customers in one entry · Each posts as its own voucher', color: '#3d8bff' },

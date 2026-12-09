@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense, createContext, useContext, useCallback, ReactNode } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, lazy, Suspense, createContext, useContext, useCallback, ReactNode } from 'react'
 import { BREADCRUMBS } from './lib/data'
 import type { Page } from './lib/types'
 import { AuthProvider, useAuth, canAccessPage } from './lib/useAuth'
@@ -573,6 +573,10 @@ function AppContent() {
   // the stock sidebar only controls what's visible.
   const isStockWorkspace = user?.workspace_role === 'stock'
   const isMobile = useIsMobile()
+  const contentScroll = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (isMobile && contentScroll.current) contentScroll.current.scrollTop = 0
+  }, [page, isMobile])
   const [, forceMfaRerender] = useState(0)
   useEffect(() => {
     if (!isStockWorkspace) return
@@ -790,17 +794,16 @@ function AppContent() {
   const breadcrumb = BREADCRUMBS[page] || EXTENDED_BREADCRUMBS[page] || 'Dashboard'
   return (
       <CacheProvider>
-        <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
-          <Topbar breadcrumb={breadcrumb} onNav={navigate} onBack={goBack} canGoBack={history.length > 0} />
-          {/* Customers waiting on WhatsApp: shown on every page to inbox holders */}
-          <WaInboxAlert current={page} onNav={navigate} />
+        <div className="app-shell" style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+          <Topbar breadcrumb={breadcrumb} onNav={navigate} onBack={goBack} canGoBack={history.length > 0}
+            inboxAlert={<WaInboxAlert current={page} onNav={navigate} compact={isMobile} />} />
           {/* Administrators: a red notice when the records do not add up */}
           <BooksCheckBanner />
           <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
             <div className="app-sidebar-desktop" style={{ display: 'flex' }}>
               <Sidebar current={page} onNav={navigate} stockMode={isStockWorkspace} />
             </div>
-            <div className="app-content-scroll" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+            <div className="app-content-scroll" ref={contentScroll} style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
               {/* HRM Mode Toggle Bar — only for managers/HR with dual access */}
               {isHrmPage && hrmCanManage && hrmLinked && (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 20px', background: effectiveHrmMode === 'self' ? '#6366f10d' : '#22c55e0d', borderBottom: `2px solid ${effectiveHrmMode === 'self' ? '#6366f1' : '#22c55e'}`, flexShrink: 0 }}>

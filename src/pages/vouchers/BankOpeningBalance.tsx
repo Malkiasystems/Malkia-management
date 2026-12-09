@@ -192,7 +192,7 @@ export default function BankOpeningBalance({ onNav }: Props) {
       {toast && <Toast message={toast} type={toastType} onClose={() => setToast('')} />}
 
       <div className="card" style={{ marginBottom: 16 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 14 }}>
+        <div className="mobile-stack-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 14 }}>
           <FG label="Date *">
             <input type="date" className="form-input" value={form.date}
               onChange={e => setForm(f => ({ ...f, date: e.target.value }))} />
@@ -223,7 +223,7 @@ export default function BankOpeningBalance({ onNav }: Props) {
                 Every cash and bank account already has an opening balance.
               </div>
             ) : open.map(a => (
-              <div key={a.id} style={{
+              <div className="mobile-line-grid bank-opening-line" key={a.id} style={{
                 display: 'grid', gridTemplateColumns: '80px 1fr 200px', gap: 12,
                 alignItems: 'center', padding: '10px 0',
                 borderBottom: '1px solid var(--border)',
@@ -266,7 +266,7 @@ export default function BankOpeningBalance({ onNav }: Props) {
                 </div>
               </div>
               {done.map(a => (
-                <div key={a.id} style={{
+                <div className="mobile-line-grid bank-opening-line" key={a.id} style={{
                   display: 'grid', gridTemplateColumns: '80px 1fr 200px', gap: 12,
                   alignItems: 'center', padding: '8px 0', opacity: .6,
                   borderBottom: '1px solid var(--border)',

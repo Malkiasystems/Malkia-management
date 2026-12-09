@@ -914,7 +914,7 @@ export default function CRMHub({ onNav }: Props) {
           </div>
           <div style={s.cardBody}>
             {/* Stats row */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginBottom: 12, borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
+            <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginBottom: 12, borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
               <div style={{ textAlign: 'center' as const }}>
                 <div style={{ fontSize: 17, fontWeight: 800, color: 'var(--accent)' }}>18</div>
                 <div style={{ fontSize: 10, color: 'var(--text3)' }}>Active</div>

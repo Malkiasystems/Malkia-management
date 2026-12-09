@@ -137,7 +137,7 @@ export default function Settings({ onNav }: Props) {
       </div>
 
       {/* 6 group cards */}
-      <div style={{
+      <div className="mobile-stack-grid" style={{
         display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
         gap: 16,
       }}>

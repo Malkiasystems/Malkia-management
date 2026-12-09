@@ -745,7 +745,7 @@ _Malkia Wellness Group Ltd_`
         <div className="card" style={{ marginBottom: 14 }}>
           <div className="card-title" style={{ marginBottom: 14 }}>Line Items</div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 60px 110px 70px 110px 32px', gap: 8, padding: '0 4px 8px', borderBottom: '1px solid var(--border)' }}>
+          <div className="mobile-line-heading" style={{ display: 'grid', gridTemplateColumns: '1fr 60px 110px 70px 110px 32px', gap: 8, padding: '0 4px 8px', borderBottom: '1px solid var(--border)' }}>
             {['Product / Description', 'Qty', 'Unit Price', 'Disc%', 'Amount', ''].map((h, i) => (
               <div key={i} style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 1, textAlign: i >= 1 && i !== 5 ? 'right' : 'left', fontWeight: 600 }}>
                 {h}
@@ -754,8 +754,8 @@ _Malkia Wellness Group Ltd_`
           </div>
 
           {lines.map((line, i) => (
-            <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 60px 110px 70px 110px 32px', gap: 8, marginTop: 8, alignItems: 'center' }}>
-              <select className="form-input" style={{ fontSize: 12 }} value={line.productId}
+            <div className="mobile-line-grid" key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 60px 110px 70px 110px 32px', gap: 8, marginTop: 8, alignItems: 'center' }}>
+              <label className="mobile-voucher-field mobile-full-field"><span className="mobile-field-caption">Product</span><select className="form-input" style={{ fontSize: 12 }} value={line.productId}
                 onChange={e => updateLine(i, 'productId', e.target.value)}>
                 <option value="">— Select product —</option>
                 {products.map(p => (
@@ -763,19 +763,19 @@ _Malkia Wellness Group Ltd_`
                     {p.name} · {tzs(p.selling_price)} · Stock: {p.qty_on_hand}
                   </option>
                 ))}
-              </select>
-              <input type="number" className="form-input" style={{ textAlign: 'center', fontSize: 13 }}
+              </select></label>
+              <label className="mobile-voucher-field"><span className="mobile-field-caption">Quantity</span><input type="number" className="form-input" style={{ textAlign: 'center', fontSize: 13 }}
                 min={1} value={line.qty}
-                onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} />
-              <input type="number" className="form-input" style={{ fontFamily: 'var(--mono)', textAlign: 'right', fontSize: 12 }}
+                onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} /></label>
+              <label className="mobile-voucher-field"><span className="mobile-field-caption">Unit price</span><input type="number" className="form-input" style={{ fontFamily: 'var(--mono)', textAlign: 'right', fontSize: 12 }}
                 value={line.price}
-                onChange={e => updateLine(i, 'price', parseFloat(e.target.value) || 0)} />
-              <input type="number" className="form-input" style={{ textAlign: 'center', fontSize: 12 }}
+                onChange={e => updateLine(i, 'price', parseFloat(e.target.value) || 0)} /></label>
+              <label className="mobile-voucher-field"><span className="mobile-field-caption">Discount (%)</span><input type="number" className="form-input" style={{ textAlign: 'center', fontSize: 12 }}
                 min={0} max={100} value={line.discount}
-                onChange={e => updateLine(i, 'discount', parseFloat(e.target.value) || 0)} />
-              <div style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 13, fontWeight: 700, color: 'var(--green)' }}>
+                onChange={e => updateLine(i, 'discount', parseFloat(e.target.value) || 0)} /></label>
+              <div className="mobile-voucher-field"><span className="mobile-field-caption">Line amount</span><div style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 13, fontWeight: 700, color: 'var(--green)' }}>
                 {line.amount.toLocaleString()}
-              </div>
+              </div></div>
               <button onClick={() => removeLine(i)} disabled={lines.length <= 1}
                 style={{ background: 'none', border: 'none', cursor: lines.length > 1 ? 'pointer' : 'not-allowed', color: lines.length > 1 ? 'var(--text3)' : 'var(--surface3)', fontSize: 16 }}>
                 ×
@@ -784,7 +784,7 @@ _Malkia Wellness Group Ltd_`
           ))}
 
           <button className="btn btn-ghost btn-sm" onClick={addLine} style={{ marginTop: 12 }}>
-            + Add line <span style={{ opacity: 0.5, fontSize: 10, marginLeft: 6 }}>Alt+N</span>
+            + Add line <span className="voucher-keyboard-hint" style={{ opacity: 0.5, fontSize: 10, marginLeft: 6 }}>Alt+N</span>
           </button>
 
           {/* Totals */}
@@ -860,12 +860,12 @@ _Malkia Wellness Group Ltd_`
 
       {/* ═══ PREMIUM EXPORT / PREVIEW MODAL ══════════════════════════════ */}
       {showPreview && lastVoucher && (
-        <div style={{
+        <div className="voucher-modal-overlay voucher-document" style={{
           position: 'fixed', inset: 0, background: 'rgba(0,0,0,.88)',
           display: 'flex', flexDirection: 'column', zIndex: 9999,
         }}>
           {/* Top bar with actions */}
-          <div style={{
+          <div className="voucher-mobile-toolbar" style={{
             background: 'var(--surface)',
             borderBottom: '1px solid var(--border)',
             padding: '12px 24px',

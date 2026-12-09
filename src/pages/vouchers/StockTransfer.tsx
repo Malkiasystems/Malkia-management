@@ -270,8 +270,8 @@ export default function StockTransfer({ onNav }: Props) {
           const overLimit = atSource != null && line.qty > atSource
           return (
             <div key={i}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 80px auto', gap: 8, marginBottom: overLimit ? 4 : 8, alignItems: 'center' }}>
-                <select className="form-input" style={{ fontSize: 12 }} value={line.productId} onChange={e => updateLine(i, 'productId', e.target.value)}>
+              <div className="mobile-line-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 80px auto', gap: 8, marginBottom: overLimit ? 4 : 8, alignItems: 'center' }}>
+                <label className="mobile-voucher-field mobile-full-field"><span className="mobile-field-caption">Product</span><select className="form-input" style={{ fontSize: 12 }} value={line.productId} onChange={e => updateLine(i, 'productId', e.target.value)}>
                   <option value="">— Select product —</option>
                   {products.map(p => {
                     const a = fromLocStocks[p.id] ?? 0
@@ -284,8 +284,8 @@ export default function StockTransfer({ onNav }: Props) {
                       </option>
                     )
                   })}
-                </select>
-                <input type="number" className="form-input" style={{ textAlign: 'center', borderColor: overLimit ? 'var(--red)' : undefined }} min={1} max={atSource ?? undefined} value={line.qty} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} />
+                </select></label>
+                <label className="mobile-voucher-field"><span className="mobile-field-caption">Transfer quantity</span><input type="number" className="form-input" style={{ textAlign: 'center', borderColor: overLimit ? 'var(--red)' : undefined }} min={1} max={atSource ?? undefined} value={line.qty} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} /></label>
                 {lines.length > 1 && <button onClick={() => setLines(lines.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 16 }}>×</button>}
               </div>
               {overLimit && (

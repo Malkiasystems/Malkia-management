@@ -1174,7 +1174,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
             )
           })()}
 
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 20 }}>
+          <div className="grid mobile-metric-grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 20 }}>
             <div className="stat-card green"><div className="stat-label">Total Sales</div><div className="stat-value">{filtered.length}</div><div className="stat-change up">Transactions</div></div>
             <div className="stat-card amber"><div className="stat-label">Revenue</div><div className="stat-value">{tzs(totalRevenue)}</div><div className="stat-change up">{lineScoped ? 'Matching lines only' : 'Total'}</div></div>
             <div className="stat-card green"><div className="stat-label">Retail Sales</div><div className="stat-value">{tzs(cashTotal)}</div><div className="stat-change up">{cashSales.length} txns · {cashPct}%</div></div>
@@ -1366,7 +1366,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
       {tab === 'customers' && (
         <>
           {/* Repeat vs New split */}
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 20 }}>
+          <div className="grid mobile-metric-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 20 }}>
             <div className="stat-card green"><div className="stat-label">Total Customers</div><div className="stat-value">{customerRows.length}</div><div className="stat-change up">{repeatStats.repeatCount} repeat · {repeatStats.newCount} new</div></div>
             <div className="stat-card amber"><div className="stat-label">Repeat Revenue</div><div className="stat-value">{tzs(repeatStats.repeatRev)}</div><div className="stat-change up">{totalRevenue > 0 ? Math.round((repeatStats.repeatRev / totalRevenue) * 100) : 0}% of total</div></div>
             <div className="stat-card blue"><div className="stat-label">New Customer Revenue</div><div className="stat-value">{tzs(repeatStats.newRev)}</div><div className="stat-change up">{totalRevenue > 0 ? Math.round((repeatStats.newRev / totalRevenue) * 100) : 0}% of total</div></div>
@@ -1483,7 +1483,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
          ═══════════════════════════════════════════════════ */}
       {tab === 'salespeople' && (
         <>
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 20 }}>
+          <div className="grid mobile-metric-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 20 }}>
             <div className="stat-card green"><div className="stat-label">Active Salespeople</div><div className="stat-value">{salespersonRows.length}</div><div className="stat-change up">With sales in period</div></div>
             <div className="stat-card amber"><div className="stat-label">Top Performer</div><div className="stat-value" style={{ fontSize: 16 }}>{salespersonRows[0]?.name || '—'}</div><div className="stat-change up">{salespersonRows[0] ? tzs(salespersonRows[0].revenue) : ''}</div></div>
             <div className="stat-card blue"><div className="stat-label">Avg Revenue / Person</div><div className="stat-value">{salespersonRows.length > 0 ? tzs(Math.round(totalRevenue / salespersonRows.length)) : 'TZS 0'}</div><div className="stat-change up">Per salesperson</div></div>
@@ -1812,7 +1812,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
 
           {/* Active target cards */}
           {targetProgress.filter(tp => tp.target.is_active).length > 0 && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: 16, marginBottom: 24 }}>
+            <div className="mobile-stack-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: 16, marginBottom: 24 }}>
               {targetProgress.filter(tp => tp.target.is_active).map((tp) => {
                 const t = tp.target
                 // Carton-aware formatting for the whole card when the target's
@@ -2398,7 +2398,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
               {/* KPI strip — period summary */}
               <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 <div style={{ fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10 }}>Period summary · {fromDate} to {toDate}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10 }}>
+                <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10 }}>
                   <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: 10 }}>
                     <div style={{ fontSize: 9, color: 'var(--text3)', fontFamily: 'var(--mono)', textTransform: 'uppercase', marginBottom: 4 }}>Transactions</div>
                     <div style={{ fontFamily: 'var(--mono)', fontSize: 16, fontWeight: 700 }}>{c.txCount}</div>

@@ -12,7 +12,8 @@
 // Nothing desktop-side changes behaviour.
 // ───────────────────────────────────────────────────────────────────────────
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { matchPages } from '../lib/pageDirectory'
 import type { Page } from '../lib/types'
 import { useAuth, canAccessPage } from '../lib/useAuth'
 
@@ -49,12 +50,11 @@ const ICONS: Record<string, React.ReactNode> = {
   register:  <svg {...P}><path d="M18 20V10 M12 20V4 M6 20v-6"/></svg>,
 }
 
-// Bottom bar: the 5 hottest destinations. "Menu" always shows (opens drawer).
+// Keep the frequent destinations on the tab bar and the whole directory in Menu.
 const TABS: { key: string; label: string; page: Page }[] = [
   { key: 'home',      label: 'Home',    page: 'dashboard' },
   { key: 'inventory', label: 'Stock',   page: 'inventory' },
   { key: 'sale',      label: 'Sell',    page: 'cash-sale' },
-  { key: 'customers', label: 'People',  page: 'customers' },
 ]
 
 // Full drawer, grouped. Every entry gated by canAccessPage at render.
@@ -66,6 +66,7 @@ const GROUPS: { title: string; items: { key: string; label: string; page: Page }
     { key: 'sale', label: 'Cash Sale', page: 'cash-sale' },
     { key: 'invoice', label: 'Sales Invoice', page: 'sales-invoice' },
     { key: 'invoice', label: 'Invoices', page: 'sales-invoices-list' },
+    { key: 'accounts', label: 'Vouchers', page: 'vouchers' },
     { key: 'approvals', label: 'Pay Approvals', page: 'payment-approvals' },
     { key: 'customers', label: 'Customers', page: 'customers' },
   ]},
@@ -86,6 +87,7 @@ const GROUPS: { title: string; items: { key: string; label: string; page: Page }
     { key: 'suppliers', label: 'Suppliers', page: 'suppliers' },
     { key: 'imports', label: 'Imports', page: 'import-register' },
     { key: 'crm', label: 'CRM', page: 'crm-hub' },
+    { key: 'crm', label: 'WhatsApp', page: 'whatsapp-centre' },
     { key: 'hrm', label: 'HRM', page: 'hrm' },
   ]},
   { title: 'System', items: [
@@ -114,26 +116,45 @@ const STOCK_DRAWER: { key: string; label: string; page: Page }[] = [
 export default function MobileNav({ current, onNav, stockMode }: Props) {
   const { permissions, user } = useAuth()
   const [drawer, setDrawer] = useState(false)
+  const [search, setSearch] = useState('')
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (drawer) closeButton.current?.focus()
+  }, [drawer])
+
+  function closeMenu(restoreFocus = true) {
+    setDrawer(false)
+    setSearch('')
+    if (restoreFocus) menuButton.current?.focus()
+  }
 
   const allowed = (p: Page) => canAccessPage(p, permissions, user?.is_super_admin)
-  const go = (p: Page) => { setDrawer(false); onNav(p) }
+  const go = (p: Page) => { closeMenu(false); onNav(p) }
 
   const tabs = (stockMode ? STOCK_TABS : TABS).filter(t => allowed(t.page))
+  const query = search.trim().toLowerCase()
+  const searchResults = matchPages(query, Infinity)
+    .filter(result => allowed(result.page) && (!stockMode || STOCK_DRAWER.some(item => item.page === result.page)))
+    .slice(0, 20)
+
 
   return (
     <>
       {/* ── Bottom tab bar ─────────────────────────────────────────────── */}
-      <nav className="mobile-tabbar">
+      <nav className="mobile-tabbar" aria-label="Mobile navigation">
         {tabs.map(t => {
           const active = current === t.page
           return (
-            <button key={t.page} className={`mtab ${active ? 'mtab-active' : ''}`} onClick={() => go(t.page)}>
+            <button key={t.page} className={`mtab ${active ? 'mtab-active' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => go(t.page)}>
               <span className="mtab-ic">{ICONS[t.key]}</span>
               <span className="mtab-lbl">{t.label}</span>
             </button>
           )
         })}
-        <button className={`mtab ${drawer ? 'mtab-active' : ''}`} onClick={() => setDrawer(d => !d)}>
+        <button ref={menuButton} className={`mtab ${drawer ? 'mtab-active' : ''}`}
+          aria-expanded={drawer} aria-controls={drawer ? 'mobile-page-menu' : undefined}
+          onClick={() => drawer ? closeMenu() : setDrawer(true)}>
           <span className="mtab-ic">{ICONS.menu}</span>
           <span className="mtab-lbl">Menu</span>
         </button>
@@ -141,8 +162,9 @@ export default function MobileNav({ current, onNav, stockMode }: Props) {
 
       {/* ── Full menu drawer ───────────────────────────────────────────── */}
       {drawer && (
-        <div className="mobile-drawer-backdrop" onClick={() => setDrawer(false)}>
-          <div className="mobile-drawer" onClick={e => e.stopPropagation()}>
+        <div className="mobile-drawer-backdrop" onClick={() => closeMenu()}>
+          <div className="mobile-drawer" id="mobile-page-menu" role="dialog" aria-label="Page menu"
+            onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Escape') closeMenu() }}>
             <div className="mobile-drawer-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div className="mobile-drawer-avatar">{user?.initials || 'U'}</div>
@@ -151,11 +173,23 @@ export default function MobileNav({ current, onNav, stockMode }: Props) {
                   <div style={{ fontSize: 11, color: 'var(--text3)' }}>{user?.is_approver ? 'Approver' : 'Team Member'}</div>
                 </div>
               </div>
-              <button className="mobile-drawer-close" onClick={() => setDrawer(false)}>✕</button>
+              <button ref={closeButton} className="mobile-drawer-close" aria-label="Close menu" onClick={() => closeMenu()}>✕</button>
             </div>
 
+            <div className="mobile-drawer-search">
+              <input className="form-input" type="search" aria-label="Find a page"
+                placeholder="Find a page or voucher" value={search} onChange={e => setSearch(e.target.value)} />
+            </div>
             <div className="mobile-drawer-body">
-              {stockMode ? (
+              {query ? (
+                searchResults.length > 0 ? searchResults.map(result => (
+                  <button key={result.page} className="mobile-drawer-item"
+                    aria-current={current === result.page ? 'page' : undefined} onClick={() => go(result.page)}>
+                    {result.label}
+                    <span className="mobile-drawer-result-module">{result.module}</span>
+                  </button>
+                )) : <p className="mobile-drawer-empty" role="status">No matching pages</p>
+              ) : stockMode ? (
                 // Stock workspace: single flat, restricted list — matches the
                 // desktop stock sidebar. No money / sales / settings groups.
                 <div className="mobile-drawer-group">

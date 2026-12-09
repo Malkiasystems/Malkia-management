@@ -561,51 +561,51 @@ export default function Purchase({ onNav }: Props) {
       <div style={{ marginTop: 20, borderTop: '1px solid var(--border)', paddingTop: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 1 }}>Items Purchased</div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={addLine}>+ Add line</button>
+          <button type="button" className="btn btn-ghost btn-sm voucher-desktop-add" onClick={addLine}>+ Add line</button>
         </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Product</th>
-                <th>Description</th>
-                <th style={{ width: 80, textAlign: 'right' }}>Qty</th>
-                <th style={{ width: 130, textAlign: 'right' }}>Unit Cost</th>
-                <th style={{ width: 140, textAlign: 'right' }}>Subtotal</th>
-                <th style={{ width: 40 }}></th>
+        <div className="table-wrap voucher-line-table">
+          <table role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader">Product</th>
+                <th role="columnheader">Description</th>
+                <th role="columnheader" style={{ width: 80, textAlign: 'right' }}>Qty</th>
+                <th role="columnheader" style={{ width: 130, textAlign: 'right' }}>Unit Cost</th>
+                <th role="columnheader" style={{ width: 140, textAlign: 'right' }}>Subtotal</th>
+                <th role="columnheader" style={{ width: 40 }}></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {lines.map((line, i) => (
-                <tr key={i}>
-                  <td>
+                <tr role="row" key={i}>
+                  <td role="cell" data-mobile-label="Product" className="mobile-full-field">
                     <ProductSearchSelect showStock products={products} value={line.productId} onChange={id => updateLine(i, 'productId', id)} />
                   </td>
-                  <td>
-                    <input className="form-input" style={{ fontSize: 12, padding: '6px 8px' }} value={line.description} onChange={e => updateLine(i, 'description', e.target.value)} placeholder="Item description" />
+                  <td role="cell" data-mobile-label="Description" className="mobile-full-field">
+                    <input aria-label="Description" className="form-input" style={{ fontSize: 12, padding: '6px 8px' }} value={line.description} onChange={e => updateLine(i, 'description', e.target.value)} placeholder="Item description" />
                   </td>
-                  <td>
-                    <input type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)' }} value={line.qty} min={1} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} />
+                  <td role="cell" data-mobile-label="Quantity">
+                    <input aria-label="Quantity" type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)' }} value={line.qty} min={1} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} />
                   </td>
-                  <td>
-                    <input type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)' }} value={line.unitCost} min={0} step="0.01" onChange={e => updateLine(i, 'unitCost', parseFloat(e.target.value) || 0)} />
+                  <td role="cell" data-mobile-label="Unit cost">
+                    <input aria-label="Unit cost" type="number" className="form-input" style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)' }} value={line.unitCost} min={0} step="0.01" onChange={e => updateLine(i, 'unitCost', parseFloat(e.target.value) || 0)} />
                   </td>
-                  <td style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 12, fontWeight: 600 }}>
+                  <td role="cell" data-mobile-label="Subtotal" style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 12, fontWeight: 600 }}>
                     {Math.round(line.amount).toLocaleString()}
                   </td>
-                  <td>
+                  <td role="cell">
                     {lines.length > 1 && (
-                      <button type="button" onClick={() => removeLine(i)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 16 }}>×</button>
+                      <button aria-label="Remove line" type="button" onClick={() => removeLine(i)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 16 }}>×</button>
                     )}
                   </td>
                 </tr>
               ))}
             </tbody>
-            <tfoot>
-              <tr style={{ background: 'var(--surface2)' }}>
-                <td colSpan={4} style={{ fontWeight: 700, padding: '10px 14px' }}>Total Purchase Value</td>
-                <td className="td-right td-mono" style={{ fontSize: 16, fontWeight: 800, color: 'var(--accent)', padding: '10px 14px' }}>{tzs(totalCost)}</td>
-                <td></td>
+            <tfoot role="rowgroup">
+              <tr role="row" style={{ background: 'var(--surface2)' }}>
+                <td role="cell" colSpan={4} className="mobile-full-field" style={{ fontWeight: 700, padding: '10px 14px' }}>Total Purchase Value</td>
+                <td role="cell" className="td-right td-mono" style={{ fontSize: 16, fontWeight: 800, color: 'var(--accent)', padding: '10px 14px' }}>{tzs(totalCost)}</td>
+                <td role="cell"></td>
               </tr>
             </tfoot>
           </table>

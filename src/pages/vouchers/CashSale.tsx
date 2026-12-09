@@ -1,3 +1,4 @@
+import MobileDisclosure from '../../components/MobileDisclosure'
 import { useState, useEffect, useRef } from 'react'
 import { useSalespeople } from '../../lib/useSalespeople'
 import { supabase } from '../../lib/supabase'
@@ -928,23 +929,25 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
 
       {/* SHORTCUTS */}
       {onNav && (
-        <div className="shortcut-bar">
-          {[
-            { icon: 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', label: 'Inventory', page: 'inventory' as Page },
-            { icon: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75', label: 'Customers', page: 'customers' as Page },
-            { icon: 'M18 20V10M12 20V4M6 20v-6', label: 'Sales Register', page: 'sales-register' as Page },
-            { icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', label: 'Sales Day Book', page: 'sales-day-book' as Page },
-            { icon: 'M23 4v6h-6 M1 20v-6h6 M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15', label: 'Sales Return', page: 'sales-return' as Page },
-            { icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8', label: 'Sales Invoice', page: 'sales-invoice' as Page },
-            { icon: 'M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z M12 6v6l4 2', label: 'Waiting List', page: 'crm-waiting-list' as Page },
-          ].map((s, i) => (
-            <button key={i} className="shortcut-btn" onClick={() => onNav(s.page)}>
-              <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}><path d={s.icon}/></svg>
-              {s.label}
-              <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-          ))}
-        </div>
+        <MobileDisclosure label="Shortcuts">
+          <div className="shortcut-bar">
+            {[
+              { icon: 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', label: 'Inventory', page: 'inventory' as Page },
+              { icon: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 7a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M23 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75', label: 'Customers', page: 'customers' as Page },
+              { icon: 'M18 20V10M12 20V4M6 20v-6', label: 'Sales Register', page: 'sales-register' as Page },
+              { icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', label: 'Sales Day Book', page: 'sales-day-book' as Page },
+              { icon: 'M23 4v6h-6 M1 20v-6h6 M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15', label: 'Sales Return', page: 'sales-return' as Page },
+              { icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8', label: 'Sales Invoice', page: 'sales-invoice' as Page },
+              { icon: 'M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z M12 6v6l4 2', label: 'Waiting List', page: 'crm-waiting-list' as Page },
+            ].map((s, i) => (
+              <button key={i} className="shortcut-btn" onClick={() => onNav(s.page)}>
+                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}><path d={s.icon}/></svg>
+                {s.label}
+                <svg width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            ))}
+          </div>
+        </MobileDisclosure>
       )}
 
       {/* TODAY STATS */}
@@ -1046,11 +1049,11 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
 
       {/* ── MODAL ──────────────────────────────── */}
       {showModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.8)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', zIndex: 100, overflowY: 'auto', padding: '20px 0' }}>
-          <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, width: '94%', maxWidth: 920, margin: 'auto' }}>
+        <div className="cash-sale-editor-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.8)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', zIndex: 100, overflowY: 'auto', padding: '20px 0' }}>
+          <div className="cash-sale-editor" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, width: '94%', maxWidth: 920, margin: 'auto' }}>
 
             {/* Modal Header */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 24px', borderBottom: '1px solid var(--border)' }}>
+            <div className="cash-sale-dialog-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 24px', borderBottom: '1px solid var(--border)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <span style={{ fontSize: 22 }}>{isEditMode ? '✏️' : ''}</span>
                 <div>
@@ -1059,7 +1062,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{ background: isEditMode ? 'var(--yellow-dim)' : 'var(--surface2)', border: `1px solid ${isEditMode ? 'var(--yellow)' : 'var(--border)'}`, borderRadius: 8, padding: '5px 12px' }}>
+                <div className="cash-sale-dialog-ref" style={{ background: isEditMode ? 'var(--yellow-dim)' : 'var(--surface2)', border: `1px solid ${isEditMode ? 'var(--yellow)' : 'var(--border)'}`, borderRadius: 8, padding: '5px 12px' }}>
                   <span style={{ fontFamily: 'var(--mono)', fontSize: 10, color: 'var(--text3)' }}>{isEditMode ? 'EDITING ' : 'SALE NO. '}</span>
                   <span style={{ fontFamily: 'var(--mono)', fontSize: 13, fontWeight: 700, color: isEditMode ? 'var(--yellow)' : 'var(--accent)' }}>{autoRef}</span>
                   {!isEditMode && <span style={{ fontFamily: 'var(--mono)', fontSize: 9, color: 'var(--text3)', marginLeft: 6 }}>Auto · Read only</span>}
@@ -1068,9 +1071,9 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 0 }}>
+            <div className="mobile-stack-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 0 }}>
               {/* LEFT — Customer, Products, Delivery */}
-              <div style={{ padding: 22, borderRight: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 22 }}>
+              <div className="cash-sale-dialog-pane" style={{ padding: 22, borderRight: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 22 }}>
 
                 {/* STEP 1 — CUSTOMER */}
                 <div>
@@ -1114,7 +1117,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                         </div>
                       ) : (
                       <>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+                      <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
                         <div><div style={{ fontSize: 9, color: 'var(--text3)' }}>NAME</div><div style={{ fontSize: 13, fontWeight: 600 }}>{selectedCust.name}</div></div>
                         <div><div style={{ fontSize: 9, color: 'var(--text3)' }}>STAGE</div><div style={{ fontSize: 12 }}>{selectedCust.pregnancy_stage || '—'}</div></div>
                         <div><div style={{ fontSize: 9, color: 'var(--text3)' }}>LAST PURCHASE</div><div style={{ fontSize: 11, fontFamily: 'var(--mono)' }}>{selectedCust.last_purchase_date || '—'}</div></div>
@@ -1360,15 +1363,15 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                         })
                       : dbProducts.filter(p => p.category === filterCat)
                     return (
-                    <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 48px 90px 64px auto', gap: 6, marginBottom: 6, alignItems: 'center' }}>
-                      <select className="form-input" style={{ fontSize: 12 }} value={line.productId} onChange={e => updateLine(i, 'productId', e.target.value)}>
+                    <div className="mobile-line-grid" key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 48px 90px 64px auto', gap: 6, marginBottom: 6, alignItems: 'center' }}>
+                      <label className="mobile-voucher-field mobile-full-field"><span className="mobile-field-caption">Product</span><select className="form-input" style={{ fontSize: 12 }} value={line.productId} onChange={e => updateLine(i, 'productId', e.target.value)}>
                         <option value="">— Select product —</option>
                         {visibleProducts.map(p => <option key={p.id} value={p.id}>{p.name} · {tzs(p.selling_price)} · Stk:{p.qty_on_hand}</option>)}
-                      </select>
-                      <input type="number" className="form-input" style={{ textAlign: 'center', fontSize: 13, fontWeight: 700 }} min={1} value={line.qty} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} />
-                      <input type="number" className="form-input" style={{ fontFamily: 'var(--mono)', fontSize: 12, textAlign: 'right' }} value={line.price} onChange={e => updateLine(i, 'price', parseFloat(e.target.value) || 0)} />
+                      </select></label>
+                      <label className="mobile-voucher-field"><span className="mobile-field-caption">Quantity</span><input type="number" className="form-input" style={{ textAlign: 'center', fontSize: 13, fontWeight: 700 }} min={1} value={line.qty} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} /></label>
+                      <label className="mobile-voucher-field"><span className="mobile-field-caption">Unit price</span><input type="number" className="form-input" style={{ fontFamily: 'var(--mono)', fontSize: 12, textAlign: 'right' }} value={line.price} onChange={e => updateLine(i, 'price', parseFloat(e.target.value) || 0)} /></label>
                       {/* Per-line discount % (0–100). Empty/zero = no discount. */}
-                      <input
+                      <label className="mobile-voucher-field"><span className="mobile-field-caption">Discount (%)</span><input
                         type="number"
                         className="form-input"
                         style={{
@@ -1388,7 +1391,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                           updateLine(i, 'discountPct', isNaN(v) ? 0 : v)
                         }}
                         title="Discount % for this line (0–100)"
-                      />
+                      /></label>
                       {lines.length > 1 ? <button onClick={() => setLines(lines.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 16 }}>×</button> : <div />}
                     </div>
                     )
@@ -1481,7 +1484,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
               </div>
 
               {/* RIGHT — Payment + Totals */}
-              <div style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 20 }}>
+              <div className="cash-sale-dialog-pane" style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 20 }}>
 
                 {/* STEP 4 — PAYMENT */}
                 <div>
@@ -1650,9 +1653,9 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
 
       {/* RECEIPT MODAL */}
       {showReceipt && lastVoucher && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.85)', display: 'flex', flexDirection: 'column', zIndex: 200 }}>
+        <div className="voucher-modal-overlay voucher-document" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.85)', display: 'flex', flexDirection: 'column', zIndex: 200 }}>
           {/* Sticky action bar — always visible at top */}
-          <div style={{ background: 'rgba(0,0,0,.95)', borderBottom: '1px solid rgba(255,255,255,.1)', padding: '14px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+          <div className="voucher-mobile-toolbar" style={{ background: 'rgba(0,0,0,.95)', borderBottom: '1px solid rgba(255,255,255,.1)', padding: '14px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
             <div style={{ fontFamily: 'var(--display)', fontSize: 14, fontWeight: 700, color: '#fff' }}>
               Receipt — {lastVoucher.ref}
             </div>

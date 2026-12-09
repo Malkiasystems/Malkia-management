@@ -38,68 +38,82 @@ export default function LineItemsTable({
 
   return (
     <div>
-      <div className="table-wrap" style={{ marginBottom: 8 }}>
-        <table>
-          <thead>
-            <tr>
-              {showProduct && <th>Product</th>}
-              <th>Description</th>
-              <th style={{ width: 80, textAlign: 'center' }}>Qty</th>
-              {showPrice && <th style={{ textAlign: 'right', width: 150 }}>{priceLabel}</th>}
-              <th style={{ textAlign: 'right', width: 150 }}>Amount (TZS)</th>
-              <th style={{ width: 40 }}></th>
+      <div className="table-wrap voucher-line-table" style={{ marginBottom: 8 }}>
+        <table role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              {showProduct && <th role="columnheader">Product</th>}
+              <th role="columnheader">Description</th>
+              <th role="columnheader" style={{ width: 80, textAlign: 'center' }}>Qty</th>
+              {showPrice && <th role="columnheader" style={{ textAlign: 'right', width: 150 }}>{priceLabel}</th>}
+              <th role="columnheader" style={{ textAlign: 'right', width: 150 }}>Amount (TZS)</th>
+              <th role="columnheader" style={{ width: 40 }}></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {lines.map((line, i) => (
-              <tr key={i}>
+              <tr key={i} role="row">
                 {showProduct && (
-                  <td>
-                    <select
+                  <td role="cell" className="mobile-full-field">
+                    <label className="mobile-voucher-field">
+                      <span className="mobile-field-caption">Product</span>
+                      <select aria-label="Product"
+                        className="form-input"
+                        style={{ fontSize: 12, padding: '6px 8px' }}
+                        value={line.productId}
+                        onChange={e => update(i, 'productId', e.target.value)}>
+                        <option value="">— Select —</option>
+                        {PRODUCTS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    </label>
+                  </td>
+                )}
+                <td role="cell" className="mobile-full-field">
+                  <label className="mobile-voucher-field">
+                    <span className="mobile-field-caption">Description</span>
+                    <input aria-label="Description"
                       className="form-input"
                       style={{ fontSize: 12, padding: '6px 8px' }}
-                      value={line.productId}
-                      onChange={e => update(i, 'productId', e.target.value)}>
-                      <option value="">— Select —</option>
-                      {PRODUCTS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select>
-                  </td>
-                )}
-                <td>
-                  <input
-                    className="form-input"
-                    style={{ fontSize: 12, padding: '6px 8px' }}
-                    value={line.desc}
-                    onChange={e => update(i, 'desc', e.target.value)}
-                    placeholder="Description"
-                  />
+                      value={line.desc}
+                      onChange={e => update(i, 'desc', e.target.value)}
+                      placeholder="Description"
+                    />
+                  </label>
                 </td>
-                <td>
-                  <input
-                    type="number"
-                    className="form-input"
-                    style={{ fontSize: 12, padding: '6px 8px', textAlign: 'center' }}
-                    value={line.qty}
-                    min={1}
-                    onChange={e => update(i, 'qty', parseInt(e.target.value) || 1)}
-                  />
-                </td>
-                {showPrice && (
-                  <td>
-                    <input
+                <td role="cell">
+                  <label className="mobile-voucher-field">
+                    <span className="mobile-field-caption">Quantity</span>
+                    <input aria-label="Quantity"
                       type="number"
                       className="form-input"
-                      style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)' }}
-                      value={line.price}
-                      onChange={e => update(i, 'price', parseInt(e.target.value) || 0)}
+                      style={{ fontSize: 12, padding: '6px 8px', textAlign: 'center' }}
+                      value={line.qty}
+                      min={1}
+                      onChange={e => update(i, 'qty', parseInt(e.target.value) || 1)}
                     />
+                  </label>
+                </td>
+                {showPrice && (
+                  <td role="cell">
+                    <label className="mobile-voucher-field">
+                      <span className="mobile-field-caption">{priceLabel}</span>
+                      <input aria-label={priceLabel}
+                        type="number"
+                        className="form-input"
+                        style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right', fontFamily: 'var(--mono)' }}
+                        value={line.price}
+                        onChange={e => update(i, 'price', parseInt(e.target.value) || 0)}
+                      />
+                    </label>
                   </td>
                 )}
-                <td style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--text)' }}>
+                <td role="cell" style={{ textAlign: 'right', fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--text)' }}>
+                  <span className="mobile-field-caption">Amount (TZS)</span>
                   {line.amount.toLocaleString()}
                 </td>
-                <td>
+                <td role="cell">
                   <button
+                    aria-label={`Remove line ${i + 1}`}
                     onClick={() => remove(i)}
                     style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 14 }}>
                     ✕

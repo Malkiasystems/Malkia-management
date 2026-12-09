@@ -229,12 +229,12 @@ export default function SalesReturn({ onNav }: Props) {
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-title" style={{ marginBottom: 14 }}>Items Returned</div>
         {lines.map((line, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 60px auto', gap: 8, marginBottom: 8, alignItems: 'center' }}>
-            <select className="form-input" style={{ fontSize: 12 }} value={line.productId} onChange={e => updateLine(i, 'productId', e.target.value)}>
+          <div className="mobile-line-grid" key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 60px auto', gap: 8, marginBottom: 8, alignItems: 'center' }}>
+            <label className="mobile-voucher-field mobile-full-field"><span className="mobile-field-caption">Product</span><select className="form-input" style={{ fontSize: 12 }} value={line.productId} onChange={e => updateLine(i, 'productId', e.target.value)}>
               <option value="">— Select product —</option>
               {products.map(p => <option key={p.id} value={p.id}>{p.name} · {tzs(p.selling_price)}</option>)}
-            </select>
-            <input type="number" className="form-input" style={{ textAlign: 'center' }} min={1} value={line.qty} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} />
+            </select></label>
+            <label className="mobile-voucher-field"><span className="mobile-field-caption">Return quantity</span><input type="number" className="form-input" style={{ textAlign: 'center' }} min={1} value={line.qty} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} /></label>
             {lines.length > 1 && <button onClick={() => setLines(lines.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 16 }}>×</button>}
           </div>
         ))}

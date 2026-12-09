@@ -740,7 +740,7 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
             const unbudgetedCount = budgetLines.filter(l => l.budget === 0 && l.actual > 0).length
             return (
               <>
-                <div className="grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 20 }}>
+                <div className="grid mobile-metric-grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 20 }}>
                   <div className="stat-card blue"><div className="stat-label">Total Budget</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(totalBudget)}</div><div className="stat-change">{budgetLines.filter(l => l.budget > 0).length} categories</div></div>
                   <div className="stat-card amber"><div className="stat-label">Total Spent</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(totalActual)}</div><div className="stat-change">{totalPct}% of budget</div></div>
                   <div className={`stat-card ${totalVariance >= 0 ? 'green' : 'red'}`}><div className="stat-label">Variance</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(Math.abs(totalVariance))}</div><div className="stat-change">{totalVariance >= 0 ? 'Under' : 'Over'} budget</div></div>
@@ -865,7 +865,7 @@ export default function PaymentRegister({ onEdit, mode = 'all', onNav }: Props =
          ═══════════════════════════════════════════════════ */}
       {tab === 'vendors' && (
         <>
-          <div className="grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 20 }}>
+          <div className="grid mobile-metric-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 20 }}>
             <div className="stat-card green"><div className="stat-label">Active Vendors</div><div className="stat-value">{vendorRows.length}</div><div className="stat-change">Paid in period</div></div>
             <div className="stat-card amber"><div className="stat-label">Top Vendor</div><div className="stat-value" style={{ fontSize: 14 }}>{vendorRows[0]?.name || '—'}</div><div className="stat-change up">{vendorRows[0] ? tzs(vendorRows[0].totalPaid) : ''}</div></div>
             <div className="stat-card red"><div className="stat-label">Total Paid</div><div className="stat-value" style={{ fontSize: 18 }}>{tzs(vendorRows.reduce((s, v) => s + v.totalPaid, 0))}</div><div className="stat-change">To all vendors</div></div>

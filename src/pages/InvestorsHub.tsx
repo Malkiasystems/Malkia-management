@@ -382,7 +382,7 @@ export default function InvestorsHub({ openReports }: { openReports: () => void 
       </div>
 
       {/* Summary cards */}
-      {tab !== 'Brands overview' && !registerError && !loading && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
+      {tab !== 'Brands overview' && !registerError && !loading && <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
         {[
           { label: 'Total Share Capital', val: tzs(totalCapital), color: 'var(--text)' },
           { label: 'Total Paid Up', val: tzs(totalPaid), color: 'var(--green)' },
@@ -519,7 +519,7 @@ export default function InvestorsHub({ openReports }: { openReports: () => void 
       {tab === 'Equity Journals' && (
         <>
           {/* Quick-post buttons */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
+          <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
             {([
               { action: 'share_payment' as EqAction, label: 'Record Share Payment', icon: 'M12 1v22 M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6', color: 'rgba(26,122,74,.1)', border: 'rgba(26,122,74,.3)' },
               { action: 'ip_contribution' as EqAction, label: 'IP/Non-Cash Contribution', icon: 'M2 20h20 M5 20V9l7-6 7 6v11 M10 20v-6h4v6', color: 'rgba(37,99,235,.1)', border: 'rgba(37,99,235,.3)' },

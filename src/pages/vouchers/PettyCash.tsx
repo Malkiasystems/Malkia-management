@@ -332,9 +332,9 @@ export default function PettyCash({ onNav }: Props) {
           </div>
         </div>
         {lines.map((line, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 140px auto', gap: 8, marginBottom: 8, alignItems: 'center' }}>
-            <input className="form-input" style={{ fontSize: 12 }} placeholder={floatAccount && line.accountId === floatAccount.id ? 'Rider / shipping company name' : 'Description'} value={line.desc} onChange={e => updateLine(i, 'desc', e.target.value)} />
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <div className="mobile-line-grid" key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 140px auto', gap: 8, marginBottom: 8, alignItems: 'center' }}>
+            <label className="mobile-voucher-field mobile-full-field"><span className="mobile-field-caption">Description</span><input className="form-input" style={{ fontSize: 12 }} placeholder={floatAccount && line.accountId === floatAccount.id ? 'Rider / shipping company name' : 'Description'} value={line.desc} onChange={e => updateLine(i, 'desc', e.target.value)} /></label>
+            <div className="mobile-voucher-field"><span className="mobile-field-caption">Account</span><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               {floatAccount && line.accountId === floatAccount.id ? (
                 <input className="form-input" value="2085 — Delivery & Shipping Float" readOnly
                   style={{ fontSize: 11, color: 'var(--text3)', fontFamily: 'var(--mono)', flex: 1 }} />
@@ -347,8 +347,8 @@ export default function PettyCash({ onNav }: Props) {
                   style={{ whiteSpace: 'nowrap', fontSize: 11, padding: '4px 8px' }}
                   onClick={() => toggleDeliveryLine(i)}>D&S</button>
               )}
-            </div>
-            <input type="number" className="form-input" style={{ fontFamily: 'var(--mono)', textAlign: 'right' }} placeholder="Amount" value={line.amount || ''} onChange={e => updateLine(i, 'amount', parseFloat(e.target.value) || 0)} />
+            </div></div>
+            <label className="mobile-voucher-field"><span className="mobile-field-caption">Amount (TZS)</span><input type="number" className="form-input" style={{ fontFamily: 'var(--mono)', textAlign: 'right' }} placeholder="Amount" value={line.amount || ''} onChange={e => updateLine(i, 'amount', parseFloat(e.target.value) || 0)} /></label>
             {lines.length > 1 && <button onClick={() => setLines(lines.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 16 }}>×</button>}
           </div>
         ))}

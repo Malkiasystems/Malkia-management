@@ -37,14 +37,14 @@ const CSS = `
 
 const CHAT_ICON = 'M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z'
 
-export default function WaInboxAlert({ current, onNav }: { current: Page; onNav: (p: Page) => void }) {
+export default function WaInboxAlert({ current, onNav, compact = false }: { current: Page; onNav: (p: Page) => void; compact?: boolean }) {
   const { can, isSuperAdmin } = useAuth()
   // No permission: no polling, no alert. The server enforces the same rule.
   if (!(isSuperAdmin() || can('crm.inbox'))) return null
-  return <WaInboxAlertInner current={current} onNav={onNav} />
+  return <WaInboxAlertInner current={current} onNav={onNav} compact={compact} />
 }
 
-function WaInboxAlertInner({ current, onNav }: { current: Page; onNav: (p: Page) => void }) {
+function WaInboxAlertInner({ current, onNav, compact }: { current: Page; onNav: (p: Page) => void; compact: boolean }) {
   const { items, allowed } = useWaInbox()
   const [cfg, setCfg] = useState<AlertSettings>(DEFAULTS)
   const [open, setOpen] = useState(false)
@@ -59,8 +59,8 @@ function WaInboxAlertInner({ current, onNav }: { current: Page; onNav: (p: Page)
   const highCount = items.filter(i => i.reply_priority === 'high').length
 
   // latest values for the interval callback
-  const live = useRef({ nag: 0, onCentre, open, sound: cfg.sound })
-  live.current = { nag: nagItems.length, onCentre, open, sound: cfg.sound }
+  const live = useRef({ nag: 0, onCentre, open, compact, sound: cfg.sound })
+  live.current = { nag: nagItems.length, onCentre, open, compact, sound: cfg.sound }
 
   useEffect(() => {
     supabase.from('system_settings').select('value').eq('key', 'wa_inbox_alerts').maybeSingle().then(({ data }) => {
@@ -107,11 +107,11 @@ function WaInboxAlertInner({ current, onNav }: { current: Page; onNav: (p: Page)
     if (firstLoad.current) {
       firstLoad.current = false
       // Opening the app with people already waiting: show at once, no sound.
-      if (items.some(i => cfg.nag_priorities.includes(i.reply_priority)) && !live.current.onCentre) setOpen(true)
+      if (items.some(i => cfg.nag_priorities.includes(i.reply_priority)) && !live.current.onCentre && !live.current.compact) setOpen(true)
       return
     }
     if (fresh.length > 0) {
-      if (!live.current.onCentre) setOpen(true)
+      if (!live.current.onCentre && !live.current.compact) setOpen(true)
       beep()
     }
     if (items.length === 0) setOpen(false)
@@ -123,7 +123,7 @@ function WaInboxAlertInner({ current, onNav }: { current: Page; onNav: (p: Page)
   useEffect(() => {
     const t = window.setInterval(() => {
       const s = live.current
-      if (s.nag === 0 || s.onCentre || s.open) return
+      if (s.nag === 0 || s.onCentre || s.open || s.compact) return
       if (Date.now() >= nextNagAt.current) { setOpen(true); beep() }
     }, 15000)
     return () => window.clearInterval(t)
@@ -166,7 +166,7 @@ function WaInboxAlertInner({ current, onNav }: { current: Page; onNav: (p: Page)
   }
 
   return (
-    <div className="wa-alert-root">
+    <div className="wa-alert-root" data-compact={compact}>
       <style>{CSS}</style>
 
       {open && !onCentre && (

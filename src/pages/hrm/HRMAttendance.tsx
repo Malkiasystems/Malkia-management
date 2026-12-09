@@ -228,7 +228,7 @@ export default function HRMAttendance({ onNav: _onNav, hrmMode = 'company', link
 
       {/* KPI Strip — hide team KPIs in self mode */}
       {!isSelfMode && (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 10, marginBottom: 18 }}>
+      <div className="mobile-metric-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 10, marginBottom: 18 }}>
         {[
           { label: 'Team Size', value: kpis.total, color: '#6366f1' },
           { label: 'Present', value: kpis.present, color: '#22c55e' },

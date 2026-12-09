@@ -535,7 +535,7 @@ export default function CreditNote({ onNav }: Props) {
                     return <div style={{ padding: 14, fontSize: 12, color: 'var(--text3)', textAlign: 'center' }}>No matching vouchers. You can still type the ref manually.</div>
                   }
                   return filtered.slice(0, 20).map(v => (
-                    <button
+                    <button className="mobile-credit-lookup"
                       key={v.ref}
                       type="button"
                       onClick={() => pickRecentVoucher(v.ref)}
@@ -607,23 +607,23 @@ export default function CreditNote({ onNav }: Props) {
           {/* Line Items Table */}
           {form.creditType !== 'amount_only' && original.lines.length > 0 && (
             <div style={{ marginBottom: 12 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '30px 1fr 60px 60px 80px 90px', gap: 6, padding: '6px 8px', fontSize: 10, color: 'var(--text3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.4px', borderBottom: '1px solid var(--border)' }}>
+              <div className="mobile-line-heading" style={{ display: 'grid', gridTemplateColumns: '30px 1fr 60px 60px 80px 90px', gap: 6, padding: '6px 8px', fontSize: 10, color: 'var(--text3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.4px', borderBottom: '1px solid var(--border)' }}>
                 <span></span><span>Product</span><span style={{ textAlign: 'center' }}>Orig</span><span style={{ textAlign: 'center' }}>Credit</span><span style={{ textAlign: 'right' }}>Unit Price</span><span style={{ textAlign: 'right' }}>Credit Amt</span>
               </div>
               {original.lines.map((line, i) => (
-                <div key={i} style={{ display: 'grid', gridTemplateColumns: '30px 1fr 60px 60px 80px 90px', gap: 6, padding: '8px 8px', alignItems: 'center', borderBottom: '1px solid var(--border)', opacity: line.selected ? 1 : 0.4, background: line.selected ? 'transparent' : 'var(--surface2)' }}>
+                <div className="mobile-line-grid mobile-credit-line" key={i} style={{ display: 'grid', gridTemplateColumns: '30px 1fr 60px 60px 80px 90px', gap: 6, padding: '8px 8px', alignItems: 'center', borderBottom: '1px solid var(--border)', opacity: line.selected ? 1 : 0.4, background: line.selected ? 'transparent' : 'var(--surface2)' }}>
                   <input type="checkbox" checked={line.selected} onChange={() => toggleLine(i)} style={{ accentColor: 'var(--accent)' }} disabled={form.creditType === 'full'} />
                   <div style={{ fontSize: 12, fontWeight: 600 }}>{line.name}</div>
-                  <div style={{ textAlign: 'center', fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--text3)' }}>{line.origQty}</div>
-                  <div style={{ textAlign: 'center' }}>
+                  <div className="mobile-voucher-field"><span className="mobile-field-caption">Original quantity</span><div style={{ textAlign: 'center', fontSize: 11, fontFamily: 'var(--mono)', color: 'var(--text3)' }}>{line.origQty}</div></div>
+                  <label className="mobile-voucher-field"><span className="mobile-field-caption">Credit quantity</span><div style={{ textAlign: 'center' }}>
                     {form.creditType === 'partial' ? (
                       <input type="number" min={0} max={line.origQty} value={line.creditQty} onChange={e => updateCreditQty(i, parseInt(e.target.value) || 0)} style={{ width: '100%', background: 'var(--surface2)', border: '1px solid var(--border)', color: 'var(--text)', padding: '3px 4px', borderRadius: 4, fontSize: 11, fontFamily: 'var(--mono)', textAlign: 'center' }} />
                     ) : (
                       <span style={{ fontSize: 11, fontFamily: 'var(--mono)' }}>{line.creditQty}</span>
                     )}
-                  </div>
-                  <div style={{ textAlign: 'right', fontSize: 11, fontFamily: 'var(--mono)' }}>{tzs(line.unitPrice)}</div>
-                  <div style={{ textAlign: 'right', fontSize: 12, fontFamily: 'var(--mono)', fontWeight: 700, color: line.selected ? 'var(--accent)' : 'var(--text3)' }}>{tzs(line.amount)}</div>
+                  </div></label>
+                  <div className="mobile-voucher-field"><span className="mobile-field-caption">Unit price</span><div style={{ textAlign: 'right', fontSize: 11, fontFamily: 'var(--mono)' }}>{tzs(line.unitPrice)}</div></div>
+                  <div className="mobile-voucher-field"><span className="mobile-field-caption">Credit amount</span><div style={{ textAlign: 'right', fontSize: 12, fontFamily: 'var(--mono)', fontWeight: 700, color: line.selected ? 'var(--accent)' : 'var(--text3)' }}>{tzs(line.amount)}</div></div>
                 </div>
               ))}
             </div>
