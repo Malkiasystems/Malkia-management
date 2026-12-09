@@ -18,6 +18,22 @@
 .voucher-category .voucher-card > span { display: block; }
 
 @media screen and (max-width: 768px) {
+  :root { --display: var(--sans); }
+  .page-title {
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+  .page-sub { line-height: 1.4; }
+  .card-title { line-height: 1.3; }
+  .stat-value {
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+
   .app-shell { height: 100dvh !important; }
   .app-content-scroll { min-height: 0; overscroll-behavior-y: contain; }
   .app-content-scroll > .page { flex: 1 0 auto; overflow: visible; }
@@ -298,4 +314,71 @@
     text-align: start;
   }
   .voucher-desktop-add { display: none !important; }
+}
+
+#customer-statement { padding: 28px 32px; }
+.statement-company-name { font-size: 20px; font-weight: 800; letter-spacing: -0.5px; }
+.statement-customer-name { font-size: 17px; font-weight: 800; line-height: 1.2; }
+.statement-reference { font: 800 16px var(--display); }
+.statement-reference,
+.statement-date { white-space: nowrap; }
+
+.statement-date-range { display: flex; align-items: center; gap: 10px; }
+.statement-date-range .form-input { width: 140px; font-size: 12px; }
+
+@media screen and (max-width: 768px) {
+  .statement-back {
+    flex: 0 0 44px;
+    min-height: 44px;
+  }
+  .statement-period .statement-date-range {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 6px;
+    width: 100%;
+  }
+  .statement-period .statement-date-range .form-input {
+    width: 100%;
+    padding-inline: 8px;
+  }
+  .statement-period-divider { display: none; }
+  .statement-period > button { min-height: 40px; }
+
+  #customer-statement { padding: 14px; }
+  .statement-header {
+    flex-direction: column !important;
+    gap: 12px !important;
+  }
+  .statement-header img { max-width: 100%; object-fit: contain; }
+  .statement-header .statement-company {
+    flex-wrap: wrap;
+    gap: 8px !important;
+    order: 0 !important;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .statement-header .statement-meta {
+    align-items: flex-start !important;
+    text-align: start !important;
+    order: 1 !important;
+  }
+  .statement-company-name,
+  .statement-customer-name {
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .statement-reference {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .statement-overview { grid-template-columns: minmax(0, 1fr) !important; }
+  .statement-aging-heading { flex-wrap: wrap; gap: 4px 12px; }
+  .statement-aging-buckets {
+    grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)) !important;
+  }
+  .statement-ledger { overflow-x: auto !important; }
+  .statement-ledger:focus-visible { outline: 2px solid var(--accent); }
+  .statement-ledger > table { min-width: 600px; }
 }

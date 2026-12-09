@@ -542,7 +542,7 @@ async function writeOpeningBalances(rows: MappedRow[]): Promise<{ ok: number; fa
 
 const s = {
   page:     { padding: '32px 28px', maxWidth: 1100, margin: '0 auto' } as React.CSSProperties,
-  h1:       { fontFamily: 'Syne, sans-serif', fontWeight: 800, fontSize: 26, margin: '0 0 4px', color: 'var(--fg)' } as React.CSSProperties,
+  h1:       { fontFamily: 'var(--display)', fontWeight: 800, fontSize: 26, margin: '0 0 4px', color: 'var(--fg)' } as React.CSSProperties,
   sub:      { fontSize: 13, color: 'var(--muted)', margin: '0 0 32px' } as React.CSSProperties,
   stepper:  { display: 'flex', gap: 0, marginBottom: 36, borderBottom: '1px solid var(--border)' } as React.CSSProperties,
   stepItem: (active: boolean, done: boolean): React.CSSProperties => ({
@@ -739,7 +739,7 @@ export default function DataImport() {
         {ENTITIES.map(ent => (
           <div key={ent.id} style={s.card(entity === ent.id)} onClick={() => setEntity(ent.id)}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-              <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--accent)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, fontFamily: 'Syne, sans-serif' }}>{ent.icon}</div>
+              <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--accent)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 800, fontFamily: 'var(--display)' }}>{ent.icon}</div>
               <span style={{ fontWeight: 600, fontSize: 14 }}>{ent.label}</span>
             </div>
             <div style={s.desc}>{ent.desc}</div>
@@ -996,7 +996,7 @@ export default function DataImport() {
   const StepDone = () => (
     <div style={{ textAlign: 'center', padding: '40px 0' }}>
       <div style={{ fontSize: 48, marginBottom: 16 }}>{result?.failed === 0 ? '✓' : '⚠'}</div>
-      <div style={{ fontFamily: 'Syne, sans-serif', fontWeight: 800, fontSize: 22, marginBottom: 8 }}>
+      <div style={{ fontFamily: 'var(--display)', fontWeight: 800, fontSize: 22, marginBottom: 8 }}>
         {result?.ok} record{result?.ok !== 1 ? 's' : ''} imported
       </div>
       {result && result.failed > 0 && <div style={{ fontSize: 14, color: '#991b1b', marginBottom: 8 }}>{result.failed} records failed</div>}

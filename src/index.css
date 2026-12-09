@@ -46,7 +46,7 @@
   --text2: #9aa0b0;
   --text3: #5a6070;
   --mono: 'DM Mono', monospace;
-  --sans: 'Instrument Sans', sans-serif;
+  --sans: 'Instrument Sans', system-ui, sans-serif;
   --display: 'Syne', sans-serif;
   --r: 10px;
   --rl: 16px;
@@ -296,9 +296,6 @@ select.form-input { cursor: pointer; appearance: none; }
 
   .page { padding: 14px 12px calc(72px + env(safe-area-inset-bottom, 0)) !important; max-width: 100%; overflow-x: hidden; }
 
-  /* The greeting was the widest thing on the dashboard and got clipped.
-     Let it wrap instead of forcing the page wider than the screen. */
-  .page-title { font-size: 20px !important; overflow-wrap: anywhere; word-break: break-word; }
   .page-sub { overflow-wrap: anywhere; }
 
   /* Header action buttons: wrap to a full-width row rather than overflow. */
