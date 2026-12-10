@@ -17,6 +17,7 @@ const EXTENDED_LABELS: Record<string, string> = {
   'crm-command-center': 'CRM Command Center',
   'whatsapp-centre': 'WhatsApp Inbox',
   'wa-templates': 'WhatsApp Templates',
+  'wa-broadcast': 'WhatsApp Broadcast',
   'circle-messages': 'Circle Messages',
   'circle-members': 'Circle Members',
   'circle-home': 'Circle Overview',
@@ -130,6 +131,7 @@ const KEYWORDS: Record<string, string> = {
   'hrm-payslips': 'salary slip',
   'whatsapp-centre': 'inbox messages customers chat reply waiting',
   'wa-templates': 'whatsapp templates meta approval business number message wording',
+  'wa-broadcast': 'whatsapp broadcast send template to all customers selected customers bulk message wholesale retail circle marketing',
   'circle-messages': 'circle whatsapp weekly lessons pregnancy week alerts midwife question answer guides konnect',
   'circle-members': 'circle members mothers moms list numbers stages pregnant parenting groups export joined bought purchases',
   'circle-home': 'circle overview dashboard unanswered questions sign ups today attention',
@@ -206,7 +208,7 @@ const PAGE_ICON: Record<string, string> = {
   'settings': P.sliders, 'display-settings': P.sliders, 'users': P.shield, 'users-access': P.shield,
   'crm-loyalty': P.crown, 'crm-wholesale-crown': P.crown, 'investors-hub': P.briefcase, 'investors': P.briefcase,
   'konnect': P.message, 'company-branding': P.sliders, 'crown-rewards': P.crown,
-  'crm-whatsapp-templates': P.message, 'crm-inbox': P.message, 'whatsapp-centre': P.message, 'wa-templates': P.message,
+  'crm-whatsapp-templates': P.message, 'crm-inbox': P.message, 'whatsapp-centre': P.message, 'wa-templates': P.message, 'wa-broadcast': P.message,
 }
 
 const PREFIX_ICON: [string, string][] = [

@@ -40,6 +40,7 @@ const PaymentApprovals = lazy(() => import('./pages/PaymentApprovals'))
 const CircleModeration = lazy(() => import('./pages/CircleModeration'))
 const WhatsAppCentre = lazy(() => import('./pages/WhatsAppCentre'))
 const WaBusinessTemplates = lazy(() => import('./pages/crm/WaBusinessTemplates'))
+const WaBroadcast = lazy(() => import('./pages/crm/WaBroadcast'))
 const CircleMessages = lazy(() => import('./pages/crm/CircleMessages'))
 const CircleMembers = lazy(() => import('./pages/crm/CircleMembers'))
 const CircleOverview = lazy(() => import('./pages/crm/CircleOverview'))
@@ -354,6 +355,7 @@ const EXTENDED_BREADCRUMBS: Record<string, string> = {
   'crm-inbox': 'CRM / WhatsApp Inbox',
   'whatsapp-centre': 'CRM / WhatsApp Inbox',
   'wa-templates': 'CRM / WhatsApp Templates',
+  'wa-broadcast': 'CRM / Broadcast',
   'circle-messages': 'Circle / Messages',
   'circle-members': 'Circle / Members',
   'circle-home': 'Circle / Overview',
@@ -753,6 +755,7 @@ function AppContent() {
       case 'circle-moderation':  return <CircleModeration />
       case 'whatsapp-centre':    return <WhatsAppCentre />
       case 'wa-templates':       return <WaBusinessTemplates />
+      case 'wa-broadcast':       return <WaBroadcast />
       case 'circle-messages':    return <CircleMessages />
       case 'circle-members':     return <CircleMembers onNav={navigate} />
       case 'circle-home':        return <CircleOverview onNav={navigate} />

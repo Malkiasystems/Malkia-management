@@ -411,6 +411,7 @@ export const PAGE_PERMISSIONS: Record<string, string[]> = {
   // wa_inbox_assert() (migration 060). Super admins pass via the 40+ bypass.
   'whatsapp-centre': ['crm.inbox'],
   'wa-templates': ['crm.inbox'],
+  'wa-broadcast': ['crm.inbox'],
   // Circle Messages took the place of the Konnect placeholder; it keeps that permission.
   'circle-messages': ['crm.konnect'],
   // Circle Members shows mothers' names and WhatsApp numbers. Its own permission, so the

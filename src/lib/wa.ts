@@ -251,3 +251,26 @@ export async function waTemplates(payload: Record<string, unknown>) {
   }
   return j as { ok: true; can_create?: boolean; account_changed_at?: string | null; templates?: any[]; problems?: string[]; submitted?: boolean; meta_name?: string; template?: any }
 }
+
+/* Broadcast (CRM > Broadcast): one approved template to many customers.
+   Every message still goes through wa-send, so consent and no-contact hold. */
+const WA_BROADCAST_URL = 'https://ebokhvibnypiomzqimfg.supabase.co/functions/v1/wa-broadcast'
+
+export async function waBroadcast(payload: Record<string, unknown>) {
+  const { data: s } = await supabase.auth.getSession()
+  const token = s.session?.access_token
+  if (!token) throw new Error('Sign in to MalkiaOS again (your session has ended).')
+  const r = await fetch(WA_BROADCAST_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) {
+    const err = new Error(j?.error || `wa-broadcast ${r.status}`) as Error & { problems?: string[] }
+    err.problems = j?.problems
+    throw err
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return j as any
+}

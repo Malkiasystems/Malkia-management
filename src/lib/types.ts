@@ -38,6 +38,7 @@ export type Page =
   | 'circle-moderation'
   | 'whatsapp-centre'
   | 'wa-templates'
+  | 'wa-broadcast'
   | 'circle-messages'
   | 'circle-members'
   | 'circle-home'
