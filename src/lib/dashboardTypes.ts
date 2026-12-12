@@ -5,6 +5,7 @@
 // them. Sensitive blocks are null when the viewer lacks dashboard.view_financials.
 // ============================================================================
 
+import type { TeamToday } from './teamToday'
 export interface MoneyDelta {
   current: number
   previous: number
@@ -50,7 +51,7 @@ export interface OperationsData {
    *  Feeds the sparkline inside the New Cash Sale tile. */
   sales7d: number[]
   inventory: { products: number; lowStock: number; outOfStock: number }
-  hrm: { headcount: number; onLeave: number }
+  hrm: TeamToday
   crm: {
     retailCustomers: number
     newRetailThisMonth: number

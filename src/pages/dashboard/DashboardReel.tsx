@@ -28,6 +28,7 @@ import type { Page } from '../../lib/types'
 import type { DashboardData, FinancialData, OperationsData } from '../../lib/dashboardTypes'
 import { tzs } from '../../lib/utils'
 import { CountUp, DeltaTag } from './dashboardUi'
+import { teamAway, teamChips, type TeamTone } from '../../lib/teamToday'
 
 const reducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -335,9 +336,18 @@ function CustomersChapter({ ops, fin }: { ops: OperationsData; fin: FinancialDat
 }
 
 // ── Chapter IV · Team — the roster ───────────────────────────────────────────
+const TEAM_TONE: Record<TeamTone, { color: string; background: string }> = {
+  good:  { color: 'var(--green)',  background: 'var(--green-dim)' },
+  warn:  { color: 'var(--yellow)', background: 'var(--yellow-dim)' },
+  bad:   { color: 'var(--red)',    background: 'var(--red-dim)' },
+  muted: { color: 'var(--text3)',  background: 'var(--surface2)' },
+}
 function TeamChapter({ ops, fin, monthLabel }: { ops: OperationsData; fin: FinancialData | null; monthLabel: string }) {
-  const { headcount, onLeave } = ops.hrm
-  // The roster: one tile per person, on-leave tiles hollow. Capped at 48 so a
+  const { headcount } = ops.hrm
+  // Hollow seats: everyone not at work today (on leave or absent).
+  const away = teamAway(ops.hrm)
+  const chips = teamChips(ops.hrm)
+  // The roster: one tile per person, away tiles hollow. Capped at 48 so a
   // large team doesn't wallpaper the panel.
   const tiles = Math.min(headcount, 48)
   const overflow = headcount - tiles
@@ -348,12 +358,13 @@ function TeamChapter({ ops, fin, monthLabel }: { ops: OperationsData; fin: Finan
         <div className="arl-hero"><CountUp value={headcount} format={n => Math.round(n).toLocaleString()} /></div>
         <div className="arl-heronote">
           on the payroll
-          {onLeave > 0 && <span className="arl-chip" style={{ color: 'var(--yellow)', background: 'var(--yellow-dim)' }}>{onLeave} on leave today</span>}
-          {onLeave === 0 && headcount > 0 && <span className="arl-chip" style={{ color: 'var(--green)', background: 'var(--green-dim)' }}>full house today</span>}
+          {/* Only what HRM actually knows about today. "Full house" appears
+              when every active person has clocked in, and at no other time. */}
+          {chips.map(c => <span key={c.text} className="arl-chip" style={TEAM_TONE[c.tone]}>{c.text}</span>)}
         </div>
         <div className="arl-roster" aria-hidden="true">
           {Array.from({ length: tiles }).map((_, i) => (
-            <span key={i} className={'arl-seat' + (i >= tiles - Math.min(onLeave, tiles) ? ' is-away' : '')} />
+            <span key={i} className={'arl-seat' + (i >= tiles - Math.min(away, tiles) ? ' is-away' : '')} />
           ))}
           {overflow > 0 && <span className="arl-seatmore">+{overflow}</span>}
         </div>

@@ -1,0 +1,1 @@
+import{r as s,s as a}from"./index-kwomlj8e.js";function p(){const[l,t]=s.useState([]);return s.useEffect(()=>{a.from("hrm_staff_directory").select("id, emp_code, full_name").eq("is_active",!0).order("full_name").then(({data:e})=>{e&&t(e)})},[]),{salespeople:l,label:e=>`${e.emp_code||"—"} · ${e.full_name}`}}export{p as u};

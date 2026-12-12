@@ -10,6 +10,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import type { OperationsData } from '../../lib/dashboardTypes'
 import { tzs } from '../../lib/utils'
 import { CountUp, DuoIcon } from './dashboardUi'
+import { teamLine } from '../../lib/teamToday'
 
 const label: CSSProperties = { fontSize: 10.5, color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: '.6px' }
 const big: CSSProperties = { fontSize: 22, fontWeight: 800, fontFamily: 'var(--display)', margin: '4px 0', letterSpacing: '-0.5px', fontVariantNumeric: 'tabular-nums' }
@@ -47,7 +48,7 @@ export default function DashboardOperations({ ops, monthLabel }: { ops: Operatio
           products · <span style={{ color: ops.inventory.outOfStock ? 'var(--red)' : 'var(--text3)' }}>{ops.inventory.outOfStock} out</span> · {ops.inventory.lowStock} low
         </OpCard>
         <OpCard title="Team" tone="var(--blue)" icon="people" value={ops.hrm.headcount} d={14}>
-          active · {ops.hrm.onLeave} on leave today
+          {teamLine(ops.hrm)}
         </OpCard>
         <OpCard title="CRM" tone="var(--accent)" icon="heart" value={ops.crm.retailCustomers} d={15}>
           customers · +{ops.crm.newRetailThisMonth} new · B2B {ops.crm.b2bProspects} prospects{ops.crm.b2bOverdue ? `, ${ops.crm.b2bOverdue} overdue` : ''}

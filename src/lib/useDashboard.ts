@@ -12,6 +12,7 @@ import { clampFrom } from './ledgerCutover'
 import { localIso } from './utils'
 import { supabase } from './supabase'
 import type { DashboardData, FinancialData, OperationsData, MoneyDelta } from './dashboardTypes'
+import { teamBasic, teamFromRpc } from './teamToday'
 
 // Cash & loan accounts are read by category (accounts.category), not a
 // hardcoded code list — hardcoded lists silently missed 1032, 1040 and the
@@ -80,7 +81,8 @@ async function loadOperations(b: ReturnType<typeof monthBounds>): Promise<Operat
   const sixBack = new Date(); sixBack.setDate(sixBack.getDate() - 6)
   const sparkFrom = clampFrom(localIso(sixBack))
   const fetchFrom = sparkFrom < b.monthStart ? sparkFrom : b.monthStart
-  const [salesRes, prodRes, empRes, leaveRes, retailCountRes, retailNewRes, b2bRes, apprRes, recentRes] = await Promise.all([
+  const [salesRes, prodRes, empRes, leaveRes, retailCountRes, retailNewRes, b2bRes, apprRes, recentRes, teamRes] = await Promise.all([
+    // (teamRes is the last entry: the whole-company attendance count.)
     supabase.from('vouchers').select('type, total_amount, posting_date, status')
       .in('type', ['cash_sale', 'sales_invoice']).eq('status', 'posted').gte('posting_date', fetchFrom),
     supabase.from('products').select('id, name, qty_on_hand, reorder_point, category, is_active').eq('is_active', true),
@@ -106,6 +108,11 @@ async function loadOperations(b: ReturnType<typeof monthBounds>): Promise<Operat
     supabase.from('approval_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     supabase.from('vouchers').select('ref, description, type, total_amount, status')
       .eq('status', 'posted').order('created_at', { ascending: false }).limit(5),
+    // Who is in, late, absent, on leave or not yet marked today, counted for the
+    // whole company by the database (see teamToday.ts). The two HRM reads above
+    // stay as the fallback: attendance is readable only by HR and by each person
+    // for their own row, so on their own they undercount for most viewers.
+    supabase.rpc('hrm_team_today', { p_date: todayIso }),
   ])
 
   // Sales. salesRows may reach back before the month (see fetchFrom above),
@@ -170,7 +177,7 @@ async function loadOperations(b: ReturnType<typeof monthBounds>): Promise<Operat
     salesToday,
     sales7d,
     inventory: { products: prods.length, lowStock, outOfStock },
-    hrm: { headcount, onLeave },
+    hrm: teamFromRpc(teamRes.error ? null : teamRes.data) ?? teamBasic(headcount, onLeave),
     crm: {
       retailCustomers,
       newRetailThisMonth,
