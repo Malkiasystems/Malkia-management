@@ -884,11 +884,15 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
     )
   }
 
+  // Section numbers run 1, 2, 3… with no repeats. The location step only shows
+  // when there is more than one location, so everything after it shifts by one.
+  const stepBase = locations.length > 1 ? 3 : 2
+
   const PayBtn = ({ method }: { method: PaymentMethod }) => {
     const isSelected = selectedMethod === method.id
     return (
       <div onClick={() => { setSelectedMethod(method.id); setIsSplit(false); setSplitLines([]) }}
-        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: isSelected ? `${method.color}18` : 'var(--surface2)', border: `2px solid ${isSelected ? method.color : 'var(--border)'}`, borderRadius: 10, cursor: 'pointer', transition: 'all .15s' }}>
+        style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: isSelected ? `${method.color}18` : 'var(--surface2)', border: `2px solid ${isSelected ? method.color : 'var(--border)'}`, borderRadius: 10, cursor: 'pointer', transition: 'all .15s' }}>
         <div style={{ width: 38, height: 38, borderRadius: 8, background: method.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
           <PayIcon id={method.id} color={method.color} />
         </div>
@@ -1269,7 +1273,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                 {/* STEP 2 — LOCATION */}
                 {locations.length > 1 && (
                   <div>
-                    <div className="step-header" style={{ marginBottom: 10 }}>
+                    <div className="step-header cash-sale-loc-head" style={{ marginBottom: 10 }}>
                       <div className="step-num">2</div>
                       <div className="step-title">SELL FROM LOCATION</div>
                       {/* Banner showing the currently active location at a glance,
@@ -1279,7 +1283,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                         const active = locations.find(l => l.code === locationCode)
                         const isUserDefault = userLoc.defaultLocationCode === locationCode
                         return active ? (
-                          <div style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: isUserDefault ? 'var(--accent)' : 'var(--yellow, #f59e0b)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <div className="cash-sale-loc-banner" style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: isUserDefault ? 'var(--accent)' : 'var(--yellow, #f59e0b)', display: 'flex', alignItems: 'center', gap: 4 }}>
                             {!isUserDefault && <span>⚠</span>}
                             <span style={{ fontFamily: 'var(--mono)' }}>{active.code}</span>
                             <span>· {active.name}</span>
@@ -1322,7 +1326,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
 
                 {/* STEP 3 (was 2) — PRODUCTS */}
                 <div>
-                  <div className="step-header" style={{ marginBottom: 8 }}><div className="step-num">{locations.length > 1 ? '3' : '2'}</div><div className="step-title">PRODUCTS SOLD</div></div>
+                  <div className="step-header" style={{ marginBottom: 8 }}><div className="step-num">{stepBase}</div><div className="step-title">PRODUCTS SOLD</div></div>
                   {appliedBundle && (
                     <div style={{ background: 'var(--green-dim)', border: '1px solid rgba(0,229,160,.3)', borderRadius: 8, padding: '6px 12px', marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 }}>
                       <span style={{ color: 'var(--green)', fontWeight: 600 }}>Bundle applied: {appliedBundle.name} · Save {tzs(appliedBundle.individual_total - appliedBundle.bundle_price)}</span>
@@ -1409,10 +1413,10 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                   </div>
                 </div>
 
-                {/* STEP 3 — DELIVERY (collapsible) */}
+                {/* DELIVERY (collapsible) */}
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }} onClick={() => setShowDelivery(!showDelivery)}>
-                    <div className="step-num">3</div>
+                    <div className="step-num">{stepBase + 1}</div>
                     <div className="step-title">DELIVERY / SHIPPING FEES</div>
                     <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text3)' }}>{showDelivery ? '↑ Hide' : '↓ Add fees'}</span>
                   </div>
@@ -1488,7 +1492,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
 
                 {/* STEP 4 — PAYMENT */}
                 <div>
-                  <div className="step-header" style={{ marginBottom: 12 }}><div className="step-num">4</div><div className="step-title">PAYMENT METHOD</div></div>
+                  <div className="step-header" style={{ marginBottom: 12 }}><div className="step-num">{stepBase + 2}</div><div className="step-title">PAYMENT METHOD</div></div>
 
                   {/* POD toggle */}
                   <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
@@ -1499,7 +1503,10 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                   {!isPOD && (
                     <>
                       {/* Payment method grid */}
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
+                      {/* minmax(0, …): a plain 1fr column cannot go narrower than its
+                          longest label, which pushed the second column off a
+                          phone screen and made the whole form slide sideways. */}
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginBottom: 12 }}>
                         {PAYMENT_METHODS.map(m => <PayBtn key={m.id} method={m} />)}
                       </div>
 
@@ -1632,16 +1639,16 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                 </div>
 
                 {/* Action buttons */}
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button className="btn btn-ghost" style={{ flex: 1, justifyContent: 'center' }} onClick={() => { setShowModal(false); if (isEditMode) resetForm() }}>Cancel</button>
-                  {!isEditMode && <button className="btn btn-ghost btn-sm" style={{ padding: '10px 14px' }}>Draft</button>}
-                  <select className="form-input" value={salespersonId} onChange={e => setSalespersonId(e.target.value)}
+                <div className="cash-sale-actions" style={{ display: 'flex', gap: 8 }}>
+                  <button className="btn btn-ghost cash-sale-action-minor" style={{ flex: 1, justifyContent: 'center' }} onClick={() => { setShowModal(false); if (isEditMode) resetForm() }}>Cancel</button>
+                  {!isEditMode && <button className="btn btn-ghost btn-sm cash-sale-action-minor" style={{ padding: '10px 14px' }}>Draft</button>}
+                  <select className="form-input cash-sale-action-salesperson" aria-label="Salesperson" value={salespersonId} onChange={e => setSalespersonId(e.target.value)}
                     style={{ flex: 1, fontSize: 12, borderColor: salespersonId ? undefined : 'var(--red)' }}
                     title="Salesperson who made this sale — required to post">
                     <option value="">Salesperson — required</option>
                     {salespeople.map(s => <option key={s.id} value={s.id}>{spLabel(s)}</option>)}
                   </select>
-                  <button className="btn btn-primary" onClick={isEditMode ? updateVoucher : post} disabled={posting} style={{ flex: 2, justifyContent: 'center', padding: '12px', fontSize: 13, fontWeight: 700, opacity: posting ? 0.6 : 1 }}>
+                  <button className="btn btn-primary cash-sale-action-post" onClick={isEditMode ? updateVoucher : post} disabled={posting} style={{ flex: 2, justifyContent: 'center', padding: '12px', fontSize: 13, fontWeight: 700, opacity: posting ? 0.6 : 1 }}>
                     {posting ? (isEditMode ? 'Updating…' : 'Posting…') : isEditMode ? 'Update Sale' : isPOD ? 'Post POD Sale' : `Post · ${currentMethod.label}`}
                   </button>
                 </div>

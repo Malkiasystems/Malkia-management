@@ -382,3 +382,26 @@
   .statement-ledger:focus-visible { outline: 2px solid var(--accent); }
   .statement-ledger > table { min-width: 600px; }
 }
+
+/* Cash sale form on a phone.
+   The salesperson box is required to post, so it gets its own full line where
+   the name can be read; Post sits under it as one large button; Cancel and
+   Draft go last. The "selling from" note drops under its heading so it stops
+   breaking into three pieces beside it. */
+@media screen and (max-width: 768px) {
+  .cash-sale-editor { max-width: calc(100vw - 16px); overflow-x: clip; }
+  .cash-sale-editor .cash-sale-actions { flex-wrap: wrap; }
+  .cash-sale-editor .cash-sale-action-salesperson {
+    order: 1; flex: 1 0 100% !important; min-height: 46px; font-size: 16px !important;
+  }
+  .cash-sale-editor .cash-sale-action-post {
+    order: 2; flex: 1 0 100% !important; min-height: 50px; font-size: 15px !important;
+  }
+  .cash-sale-editor .cash-sale-action-minor {
+    order: 3; flex: 1 1 0 !important; min-height: 44px; justify-content: center;
+  }
+  .cash-sale-editor .cash-sale-loc-head { flex-wrap: wrap; }
+  .cash-sale-editor .cash-sale-loc-banner {
+    flex: 0 0 100%; box-sizing: border-box; margin-left: 0 !important; padding-left: 30px; flex-wrap: wrap;
+  }
+}
