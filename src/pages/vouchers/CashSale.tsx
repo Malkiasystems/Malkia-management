@@ -1381,7 +1381,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                         })
                       : dbProducts.filter(p => p.category === filterCat)
                     return (
-                    <div className="mobile-line-grid" key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 48px 90px 64px auto', gap: 6, marginBottom: 6, alignItems: 'center' }}>
+                    <div className="mobile-line-grid cash-sale-line" key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 48px 90px 64px auto', gap: 6, marginBottom: 6, alignItems: 'center' }}>
                       <label className="mobile-voucher-field mobile-full-field"><span className="mobile-field-caption">Product</span><select className="form-input" style={{ fontSize: 12 }} value={line.productId} onChange={e => updateLine(i, 'productId', e.target.value)}>
                         <option value="">— Select product —</option>
                         {visibleProducts.map(p => <option key={p.id} value={p.id}>{p.name} · {tzs(p.selling_price)} · Stk:{p.qty_on_hand}</option>)}
@@ -1390,10 +1390,10 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                           product is chosen: three empty boxes under an empty line
                           are noise. Desktop keeps them, it is one row of a table. */}
                       {(!isMobile || !!line.productId) && <>
-                      <label className="mobile-voucher-field"><span className="mobile-field-caption">Quantity</span><input type="number" className="form-input" style={{ textAlign: 'center', fontSize: 13, fontWeight: 700 }} min={1} value={line.qty} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} /></label>
+                      <label className="mobile-voucher-field"><span className="mobile-field-caption">{isMobile ? 'Qty' : 'Quantity'}</span><input type="number" className="form-input" style={{ textAlign: 'center', fontSize: 13, fontWeight: 700 }} min={1} value={line.qty} onChange={e => updateLine(i, 'qty', parseInt(e.target.value) || 1)} /></label>
                       <label className="mobile-voucher-field"><span className="mobile-field-caption">Unit price</span><input type="number" className="form-input" style={{ fontFamily: 'var(--mono)', fontSize: 12, textAlign: 'right' }} value={line.price} onChange={e => updateLine(i, 'price', parseFloat(e.target.value) || 0)} /></label>
                       {/* Per-line discount % (0–100). Empty/zero = no discount. */}
-                      <label className="mobile-voucher-field"><span className="mobile-field-caption">Discount (%)</span><input
+                      <label className="mobile-voucher-field"><span className="mobile-field-caption">{isMobile ? 'Disc %' : 'Discount (%)'}</span><input
                         type="number"
                         className="form-input"
                         style={{
@@ -1415,7 +1415,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                         title="Discount % for this line (0–100)"
                       /></label>
                       </>}
-                      {lines.length > 1 ? <button aria-label="Remove this item" onClick={() => setLines(lines.filter((_, idx) => idx !== i))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: isMobile ? 13 : 16, ...(isMobile ? { gridColumn: line.productId ? undefined : '1 / -1', justifySelf: 'end' } : {}) }}>{isMobile ? '× Remove' : '×'}</button> : <div />}
+                      {lines.length > 1 ? <button aria-label="Remove this item" onClick={() => setLines(lines.filter((_, idx) => idx !== i))} className="cash-sale-line-remove" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: isMobile ? 12 : 16 }}>{isMobile ? '× Remove' : '×'}</button> : <div />}
                     </div>
                     )
                   })}

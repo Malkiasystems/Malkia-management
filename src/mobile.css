@@ -400,6 +400,22 @@
   .cash-sale-editor .cash-sale-action-minor {
     order: 3; flex: 1 1 0 !important; min-height: 44px; justify-content: center;
   }
+  /* One item = two short rows: the product, then quantity, price and discount
+     side by side. Remove sits in the top corner beside the "Product" label, so
+     it costs no height. */
+  .app-content-scroll .cash-sale-editor .cash-sale-line {
+    position: relative;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr) minmax(0, 0.9fr) !important;
+    gap: 6px 8px !important;
+    padding: 8px 10px !important;
+    margin-bottom: 8px !important;
+  }
+  .cash-sale-editor .cash-sale-line .form-input { min-height: 40px; padding-block: 6px; }
+  .cash-sale-editor .cash-sale-line > div:empty { display: none; }
+  .cash-sale-editor .cash-sale-line > .cash-sale-line-remove {
+    position: absolute; top: 2px; right: 6px;
+    min-height: 28px; padding: 4px 6px;
+  }
   .cash-sale-editor .cash-sale-loc-head { flex-wrap: wrap; }
   .cash-sale-editor .cash-sale-loc-banner {
     flex: 0 0 100%; box-sizing: border-box; margin-left: 0 !important; padding-left: 30px; flex-wrap: wrap;
