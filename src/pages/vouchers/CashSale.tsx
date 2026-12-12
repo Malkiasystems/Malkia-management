@@ -1598,7 +1598,12 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
 
                       </>}
                       {/* Split payment button */}
-                      <button className="btn btn-ghost btn-sm" style={{ width: '100%', justifyContent: 'center' }} onClick={addSplitLine}>+ Split Payment (customer pays with 2+ methods)</button>
+                      {/* On a phone the split option sits behind "More payment methods",
+                          so the short view stays short. Once a split is running it
+                          stays visible so another method can be added. */}
+                      {(!isMobile || showAllMethods || isSplit) && (
+                        <button className="btn btn-ghost btn-sm" style={{ width: '100%', justifyContent: 'center', minHeight: isMobile ? 44 : undefined }} onClick={addSplitLine}>+ Split Payment (customer pays with 2+ methods)</button>
+                      )}
                     </>
                   )}
 
