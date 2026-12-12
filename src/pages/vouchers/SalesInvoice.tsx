@@ -1421,6 +1421,10 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
             )}
           </div>
 
+          {/* On a phone, where the money goes and its reference only open once
+              an amount is entered: before that both boxes are disabled anyway.
+              Desktop keeps the three boxes side by side. */}
+          {(!isMobile || parseFloat(form.paidNow || '0') > 0) && <>
           <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px' }}>
             <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
               Deposit To {parseFloat(form.paidNow || '0') > 0 && <span style={{ color: 'var(--red)', textTransform: 'none', letterSpacing: 0 }}>*</span>}
@@ -1461,6 +1465,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
               style={{ fontFamily: 'var(--mono)', fontSize: 12 }}
             />
           </div>
+          </>}
         </div>
 
         {/* Live status strip — tells the user exactly what will happen on post */}
