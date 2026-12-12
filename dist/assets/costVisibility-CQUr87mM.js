@@ -1,1 +1,0 @@
-import{d as c}from"./index-kwomlj8e.js";const e="••••";function u(){const{permissions:n}=c(),i=n.length>=40,s=i||n.includes("inventory.view_cost"),o=i||n.includes("inventory.view_margin");return{canViewCost:s,canViewMargin:o,cost:t=>s?Math.round(t||0).toLocaleString():e,margin:(t,r="%")=>o?`${Math.round(t||0)}${r}`:e}}export{e as H,u};

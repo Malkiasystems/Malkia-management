@@ -1,1 +1,0 @@
-import{j as s}from"./index-kwomlj8e.js";function m({label:r,req:e,children:a}){return s.jsxs("div",{className:"form-group",children:[s.jsxs("label",{className:"form-label",children:[r,e&&s.jsx("span",{className:"req",children:" *"})]}),a]})}export{m as F};
