@@ -17,11 +17,24 @@
 //   to prevent. So the location picker is mandatory, and a product_locations
 //   row is written on every create.
 //
-//   When qty > 0 we also post an opening_stock ledger entry. At qty 0 nothing
-//   moved, so no ledger entry is written.
+//   A NEW PRODUCT ALWAYS STARTS AT ZERO STOCK (12 Dec 2026).
+//   Creating a product with an opening quantity used to put units on the shelf
+//   with no accounting entry: the Inventory page went up and Inventory in the
+//   books (1110) did not. Seven products created that way between September
+//   and October 2026 opened a TZS 4.04m gap between the two. It also skipped
+//   the approval that every other stock increase goes through.
+//   Stock now reaches a new product the same way it reaches any product:
+//   Purchase / GRN / Import receive (bought) or Stock Adjustment (already
+//   owned). Each of those moves the shelf and the books in one posting.
 //
 // Editing a product still never touches qty_on_hand. Stock only moves
 // through ledgered vouchers.
+//
+//   A COST PRICE CHANGE POSTS TO THE BOOKS (12 Dec 2026).
+//   updateProduct() no longer writes cost_price itself. It calls the database
+//   function product_set_cost(), which saves the new cost and posts
+//   (new - old) x quantity to Inventory 1110 against Stock Variance 6850 in
+//   one transaction. If the entry cannot be posted, the cost does not change.
 // ───────────────────────────────────────────────────────────────────────────
 
 import { supabase } from './supabase'
@@ -53,7 +66,15 @@ export interface ProductPostResult {
   error?: string
   /** Product exists, but a follow-up step needs attention. */
   warning?: string
+  /** Something the person should know that is not a problem, e.g. the
+   *  amount a cost price change moved in the books. */
+  info?: string
 }
+
+/** Why a new product cannot be given stock at creation. Shown to the user. */
+export const NEW_PRODUCT_STOCK_RULE =
+  'A new product starts at zero stock. After saving it, bring the stock in with a Purchase or GRN (if it was bought) ' +
+  'or a Stock Adjustment (if you already own it), so the shelf and the books are updated together.'
 
 const today = () => localIso(new Date())
 
@@ -77,6 +98,11 @@ export async function createProduct(
 
   if (qty < 0) {
     return { success: false, error: 'Opening quantity cannot be negative.' }
+  }
+  // Hard stop, whatever screen called this. See the header: opening quantity
+  // on a new product moved the shelf without moving the books.
+  if (qty > 0) {
+    return { success: false, error: NEW_PRODUCT_STOCK_RULE }
   }
   if (!opening.location?.id || !opening.location?.code) {
     return {
@@ -157,7 +183,32 @@ export async function updateProduct(
   productId: string,
   payload: ProductPayload
 ): Promise<ProductPostResult> {
-  const { error } = await supabase.from('products').update(payload).eq('id', productId)
-  if (error) return { success: false, error: error.message }
+  // Cost first, through the one function that also posts the books. If it
+  // refuses (no permission, books closed, anything), nothing else is saved, so
+  // the user never sees "updated" while the cost quietly stayed the same.
+  const { cost_price, ...rest } = payload
+  const cost = await supabase.rpc('product_set_cost', {
+    p_product: productId, p_new_cost: cost_price, p_reason: 'Edited on the Inventory page',
+  })
+  if (cost.error) {
+    return { success: false, error: `Nothing was saved. The cost price could not be changed: ${cost.error.message}` }
+  }
+
+  const { error } = await supabase.from('products').update(rest).eq('id', productId)
+  if (error) {
+    const c = cost.data as { changed?: boolean } | null
+    return { success: false, error: c?.changed
+      ? `The cost price was changed and posted to the books, but the other details were not saved: ${error.message}`
+      : error.message }
+  }
+
+  const c = cost.data as { changed?: boolean; amount?: number; old_cost?: number; new_cost?: number; qty?: number } | null
+  if (c?.changed) {
+    const amt = Number(c.amount) || 0
+    const fmt = (n: number) => Math.abs(Math.round(n)).toLocaleString('en-US')
+    return { success: true, productId, info: amt === 0
+      ? `Cost price changed from ${fmt(Number(c.old_cost))} to ${fmt(Number(c.new_cost))}. No stock on hand, so nothing to post to the books.`
+      : `Cost price changed from ${fmt(Number(c.old_cost))} to ${fmt(Number(c.new_cost))}. Inventory in the books ${amt > 0 ? 'increased' : 'decreased'} by TZS ${fmt(amt)} (${c.qty} in stock).` }
+  }
   return { success: true, productId }
 }

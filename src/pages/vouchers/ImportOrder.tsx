@@ -607,6 +607,14 @@ export default function ImportOrder({ onNav }: Props) {
         direct_order_id: linesArg ? activeOrder.id : undefined, shipment_number: shArg?.shipment_number,
         direct_lines: linesArg?.map(l => ({ id: l.shipmentLineId, order_line_id: l.orderLineId, qty: l.qtyReceive })),
       })
+      // The value put on the shelf by this receipt. The journal below posts
+      // EXACTLY this figure, so the shelf and the books cannot receive
+      // different amounts. It used to be worked out a second time, separately,
+      // and skipped without a word when that second sum was not above zero.
+      // IMP-10-0002 shipment 2 (22 Sep 2026) put 180 units, TZS 1,573,334, on
+      // the shelf with no entry in the books; the entry was posted by hand on
+      // 12 Dec 2026. Why the second sum failed that day was not established.
+      let stockValueIn = 0
       for (const rl of rLines) {
         if (rl.qtyReceive <= 0) continue
         const ol = orderLines.find(l => l.id === rl.orderLineId)
@@ -641,6 +649,7 @@ export default function ImportOrder({ onNav }: Props) {
             cost_amount: landedTotal,
             location: selectedLoc,
           })
+          stockValueIn += landedTotal
         }
       }
 
@@ -649,11 +658,9 @@ export default function ImportOrder({ onNav }: Props) {
       const grnAcct = accounts.find(a => a.code === '1121')
       if (!invAcct || !grnAcct) throw new Error('Inventory and GRN interim accounts are required')
       if (invAcct && grnAcct) {
-        const tv = rLines.reduce((s, rl) => {
-          if (rl.qtyReceive <= 0) return s
-          const fp2 = totalRcv > 0 ? freight / totalRcv : 0
-          return s + (rl.unitCostTzs + fp2) * rl.qtyReceive
-        }, 0)
+        const tv = stockValueIn
+        // Stock with a value must never be received without its entry in the books.
+        if (!Number.isFinite(tv)) throw new Error('The value of this receipt could not be worked out, so nothing was received. Check the unit costs on the order lines.')
         if (tv > 0) {
           const d2 = `Import received — ${activeOrder.ref} — Shipment #${(shArg || rcvShipment)?.shipment_number || ''}`
           const j2 = postingBatch.insert('journals', { ref: `JV-${activeOrder.ref}-RCV${(shArg || rcvShipment)?.shipment_number || ''}-${crypto.randomUUID().slice(0,8)}`, posting_date: receivedAt, description: d2, journal_type: 'import_receive', source_type: 'import_order', source_ref: activeOrder.ref, posted_by: user?.full_name || 'System', status: 'posted' })

@@ -15,7 +15,7 @@ import { useUserLocation } from '../lib/useUserLocation'
 import { useAuth } from '../lib/useAuth'
 import { exportStockReportPDF } from '../lib/stockReportExport'
 import { exportStockCountSheet } from '../lib/stockCountSheetExport'
-import { createProduct, updateProduct } from '../lib/productPost'
+import { createProduct, updateProduct, NEW_PRODUCT_STOCK_RULE } from '../lib/productPost'
 import type { Page } from '../lib/types'
 
 interface DBProduct {
@@ -307,12 +307,14 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
       if (selectedProduct) {
         const res = await updateProduct(selectedProduct.id, payload)
         if (!res.success) throw new Error(res.error)
-        showToast(`${form.name} updated`)
+        showToast(res.info ? `${form.name} updated. ${res.info}` : `${form.name} updated`)
       } else {
         // Opening stock must land in a real bin, otherwise the product has a
         // global qty but no product_locations row: invisible under every
         // location filter, and wiped the first time a location row appears.
-        const openQty = parseFloat(form.qty_on_hand) || 0
+        // A new product always starts at zero. See productPost.ts: an opening
+        // quantity here moved the shelf without moving the books.
+        const openQty = 0
         const openLoc = locations.find(l => l.code === form.opening_location) || null
 
         // Location is mandatory, even at qty 0. A product with no bin row is
@@ -510,16 +512,16 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
               <FG label="Selling Price (TZS)" req><input type="number" className="form-input" style={{ fontFamily: 'var(--mono)' }} placeholder="0" value={form.selling_price} onChange={e => setF('selling_price', e.target.value)} /></FG>
             </div>
             <div className="form-row">
-              <FG label={selectedProduct ? 'Qty on Hand (locked)' : 'Opening Qty'}>
+              <FG label={selectedProduct ? 'Qty on Hand (locked)' : 'Qty on Hand (starts at 0)'}>
                 <input
                   type="number"
                   className="form-input"
-                  style={{ fontFamily: 'var(--mono)', opacity: selectedProduct ? 0.6 : 1, cursor: selectedProduct ? 'not-allowed' : 'text' }}
+                  style={{ fontFamily: 'var(--mono)', opacity: 0.6, cursor: 'not-allowed' }}
                   placeholder="0"
-                  value={form.qty_on_hand}
-                  disabled={!!selectedProduct}
-                  title={selectedProduct ? 'Stock cannot be changed here. Use Stock Adjustment, GRN or Transfer.' : 'Initial quantity for this new product'}
-                  onChange={e => setF('qty_on_hand', e.target.value)}
+                  value={selectedProduct ? form.qty_on_hand : '0'}
+                  disabled
+                  title={selectedProduct ? 'Stock cannot be changed here. Use Stock Adjustment, GRN or Transfer.' : NEW_PRODUCT_STOCK_RULE}
+                  readOnly
                 />
               </FG>
               <FG label="Reorder Point"><input type="number" className="form-input" style={{ fontFamily: 'var(--mono)' }} placeholder="10" value={form.reorder_point} onChange={e => setF('reorder_point', e.target.value)} /></FG>
@@ -546,7 +548,7 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
                         ? 'Required. A product with no location is invisible under every location filter.'
                         : openQty > 0
                           ? `Places ${openQty} ${form.unit} at this location and posts an Opening Stock ledger entry.`
-                          : 'Stocks the product here at zero. It will show as Out of Stock until its first GRN.'}
+                          : 'The product is placed here at zero stock. After saving, bring the stock in with a Purchase or GRN (bought) or a Stock Adjustment (already owned), so the books record it too.'}
                   </div>
                 </FG>
               )
