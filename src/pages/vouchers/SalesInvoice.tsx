@@ -19,6 +19,7 @@ import { useAuth } from '../../lib/useAuth'
 import { useSettings } from '../../lib/settingsLoader'
 import { printHtmlDocument } from '../../lib/printDocument'
 import './SalesInvoice.css'
+import { useIsMobile } from '../../lib/useIsMobile'
 
 interface Props {
   onNav: (p: Page) => void
@@ -105,6 +106,8 @@ function StepHeader({ title, helper }: { num?: number; title: string; helper?: s
 
 export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Props) {
   const userLoc = useUserLocation()
+  // Phone screens get shorter hint text so it is not cut off mid-word.
+  const isMobile = useIsMobile()
   const { user, isSuperAdmin, can } = useAuth()
   // Registering a wholesale customer is manager-only (super admin or
   // 'customers.create'). Non-managers are told to ask a manager instead.
@@ -1373,7 +1376,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
             <input
               type="number"
               className="form-input"
-              placeholder="0 — leave blank for full credit"
+              placeholder={isMobile ? "0 = full credit" : "0 — leave blank for full credit"}
               value={form.paidNow}
               onChange={e => set('paidNow', e.target.value)}
               style={{ fontFamily: 'var(--mono)', fontSize: 16, fontWeight: 700 }}
@@ -1428,7 +1431,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
               onChange={e => set('paidDepositAccountId', e.target.value)}
               disabled={!(parseFloat(form.paidNow || '0') > 0)}
             >
-              <option value="">— Select cash / M-Pesa / bank account —</option>
+              <option value="">{isMobile ? "— Select account —" : "— Select cash / M-Pesa / bank account —"}</option>
               {cashAccounts.map(a => (
                 <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
               ))}

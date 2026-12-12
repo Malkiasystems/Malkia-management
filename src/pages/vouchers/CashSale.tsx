@@ -38,6 +38,7 @@ import { postCashSale, updateCashSale } from '../../lib/cashSalePost'
 import { useVoucherDraft } from '../../lib/useVoucherDraft'
 import DraftBanner from '../../components/DraftBanner'
 import { printHtmlDocument } from '../../lib/printDocument'
+import { useIsMobile } from '../../lib/useIsMobile'
 
 interface Props {
   editVoucherId?: string | null
@@ -197,6 +198,11 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
     } finally { setRiderSaving(false) }
   }
   const [selectedMethod, setSelectedMethod] = useState<string>('cash')
+  // On a phone the six payment buttons push the total and the Post button far
+  // down the screen. Show two (always including the chosen one) and let the
+  // cashier open the rest. Desktop has the room, so it always shows all six.
+  const isMobile = useIsMobile()
+  const [showAllMethods, setShowAllMethods] = useState(false)
   const [isSplit, setIsSplit] = useState(false)
   const [splitLines, setSplitLines] = useState<SplitLine[]>([])
   const [tendered, setTendered] = useState('')
@@ -888,10 +894,18 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
   // when there is more than one location, so everything after it shifts by one.
   const stepBase = locations.length > 1 ? 3 : 2
 
+  // Collapsed on a phone: the first two methods, or the first plus the chosen
+  // one when the chosen one is further down, so the selection is never hidden.
+  const shownMethods = !isMobile || showAllMethods
+    ? PAYMENT_METHODS
+    : PAYMENT_METHODS.slice(0, 2).some(m => m.id === selectedMethod)
+      ? PAYMENT_METHODS.slice(0, 2)
+      : [PAYMENT_METHODS[0], ...PAYMENT_METHODS.filter(m => m.id === selectedMethod)]
+
   const PayBtn = ({ method }: { method: PaymentMethod }) => {
     const isSelected = selectedMethod === method.id
     return (
-      <div onClick={() => { setSelectedMethod(method.id); setIsSplit(false); setSplitLines([]) }}
+      <div onClick={() => { setSelectedMethod(method.id); setIsSplit(false); setSplitLines([]); setShowAllMethods(false) }}
         style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', background: isSelected ? `${method.color}18` : 'var(--surface2)', border: `2px solid ${isSelected ? method.color : 'var(--border)'}`, borderRadius: 10, cursor: 'pointer', transition: 'all .15s' }}>
         <div style={{ width: 38, height: 38, borderRadius: 8, background: method.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
           <PayIcon id={method.id} color={method.color} />
@@ -1507,13 +1521,27 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                           longest label, which pushed the second column off a
                           phone screen and made the whole form slide sideways. */}
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, marginBottom: 12 }}>
-                        {PAYMENT_METHODS.map(m => <PayBtn key={m.id} method={m} />)}
+                        {shownMethods.map(m => <PayBtn key={m.id} method={m} />)}
                       </div>
+                      {isMobile && PAYMENT_METHODS.length > shownMethods.length && (
+                        <button type="button" className="btn btn-ghost btn-sm" aria-expanded={false}
+                          style={{ width: '100%', justifyContent: 'center', marginBottom: 12, minHeight: 44 }}
+                          onClick={() => setShowAllMethods(true)}>
+                          More payment methods ({PAYMENT_METHODS.length - shownMethods.length}) ↓
+                        </button>
+                      )}
+                      {isMobile && showAllMethods && (
+                        <button type="button" className="btn btn-ghost btn-sm" aria-expanded={true}
+                          style={{ width: '100%', justifyContent: 'center', marginBottom: 12, minHeight: 44 }}
+                          onClick={() => setShowAllMethods(false)}>
+                          Show fewer ↑
+                        </button>
+                      )}
 
                       {/* Ref number for non-cash */}
                       {currentMethod.showRef && (
                         <div style={{ marginBottom: 12 }}>
-                          <input className="form-input" placeholder={`${currentMethod.label} reference / transaction number`} value={paymentRef} onChange={e => setPaymentRef(e.target.value)} style={{ fontSize: 12, borderColor: 'var(--accent)' }} />
+                          <input className="form-input" placeholder={isMobile ? `${currentMethod.label} reference no.` : `${currentMethod.label} reference / transaction number`} value={paymentRef} onChange={e => setPaymentRef(e.target.value)} style={{ fontSize: 12, borderColor: 'var(--accent)' }} />
                         </div>
                       )}
 
