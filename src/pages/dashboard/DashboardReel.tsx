@@ -225,8 +225,10 @@ function AccountsChapter({ fin, ops, monthLabel, branchLabel }: { fin: Financial
             <span>Cr · money in</span>
           </div>
           <div className="arl-tbody">
-            <div className="arl-tcol arl-tcol-dr">{dr.slice(0, 3).map(l => row(l, 'dr'))}</div>
-            <div className="arl-tcol">{cr.slice(0, 3).map(l => row(l, 'cr'))}</div>
+            {/* arl-tcap: the column's own heading, shown only on a phone, where
+                the two columns stack so account names have room to be read. */}
+            <div className="arl-tcol arl-tcol-dr"><div className="arl-tcap">Dr · money out</div>{dr.slice(0, 3).map(l => row(l, 'dr'))}</div>
+            <div className="arl-tcol"><div className="arl-tcap">Cr · money in</div>{cr.slice(0, 3).map(l => row(l, 'cr'))}</div>
           </div>
           <div className="arl-tfoot">
             <span>{short(drTotal)}</span>
@@ -415,12 +417,17 @@ const ARL_CSS = `
 /* The stage */
 .arl-stage { flex: 1; overflow: hidden; touch-action: pan-y; }
 .arl-strip { display: flex; width: 100%; height: 100%; transition: transform .55s cubic-bezier(.22,.8,.24,1); }
-.arl-panel { flex: 0 0 100%; min-width: 0; padding: 26px 28px 20px; display: flex; flex-direction: column; min-height: 400px; }
+/* overflow: hidden is the safety net: a panel that is too wide for its slot
+   must be clipped, never printed over the next panel in the strip. */
+.arl-panel { flex: 0 0 100%; min-width: 0; overflow: hidden; padding: 26px 28px 20px; display: flex; flex-direction: column; min-height: 400px; }
 .arl-open { margin-top: auto; align-self: flex-start; background: none; border: none; cursor: pointer; font-family: var(--mono); font-size: 11px; letter-spacing: .5px; color: var(--text3); padding: 8px 0 0; }
 .arl-open:hover { color: var(--accent); }
 
 /* Chapter interior */
-.arl-grid { display: grid; grid-template-columns: 1fr 220px; gap: 28px; align-items: start; }
+/* minmax(0, …): a plain 1fr column cannot go narrower than its longest
+   unbroken text, which made the Accounts panel wider than a phone screen. */
+.arl-grid { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 28px; align-items: start; }
+.arl-grid > * { min-width: 0; }
 .arl-eyebrow { font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 2px; color: var(--text3); margin-bottom: 8px; }
 .arl-hero { font-family: var(--display); font-weight: 800; font-size: clamp(38px, 5vw, 58px); letter-spacing: -2px; line-height: 1; font-variant-numeric: tabular-nums; }
 .arl-panel.is-live .arl-hero, .arl-panel.is-live .arl-heronote { animation: arlRise .45s cubic-bezier(.22,.8,.24,1) both; }
@@ -432,8 +439,9 @@ const ARL_CSS = `
 /* T-account */
 .arl-t { margin-top: 22px; max-width: 560px; }
 .arl-thead { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--text3); padding-bottom: 6px; border-bottom: 1.5px solid var(--border2); }
-.arl-tbody { display: grid; grid-template-columns: 1fr 1fr; }
-.arl-tcol { padding: 8px 0 8px 12px; }
+.arl-tbody { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.arl-tcol { padding: 8px 0 8px 12px; min-width: 0; }
+.arl-tcap { display: none; font-family: var(--mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--text3); padding-bottom: 4px; }
 .arl-tcol-dr { border-right: 1.5px solid var(--border2); padding: 8px 12px 8px 0; }
 .arl-trow { position: relative; display: flex; align-items: baseline; gap: 8px; padding: 5px 0; font-size: 12px; }
 .arl-dr { flex-direction: row-reverse; text-align: right; }
@@ -498,7 +506,17 @@ const ARL_CSS = `
   @keyframes arlInkH { from { width: 0; } to { width: 100%; } }
   .arl-thread-full { width: 100%; height: 100%; }
   .arl-folio { display: none; }
-  .arl-grid { grid-template-columns: 1fr; gap: 18px; }
+  .arl-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  /* Side by side, each column is about 150px and every name is cut to
+     "Sales Revenue - …". Stacked, the names fit. */
+  .arl-thead { display: none; }
+  .arl-tcap { display: block; }
+  .arl-tbody { grid-template-columns: minmax(0, 1fr); border-top: 1.5px solid var(--border2); }
+  .arl-tcol, .arl-tcol-dr { padding: 8px 0; border-right: none; }
+  .arl-tcol-dr { border-bottom: 1.5px solid var(--border2); }
+  .arl-dr { flex-direction: row; text-align: left; justify-content: space-between; }
+  .arl-cr { justify-content: space-between; }
+  .arl-dr .arl-tbar { right: auto; left: 0; }
   .arl-panel { padding: 20px 18px 16px; min-height: 0; }
   .arl-side { padding-top: 0; }
 }
