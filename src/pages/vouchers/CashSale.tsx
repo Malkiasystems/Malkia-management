@@ -490,10 +490,14 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
     }
   }
 
+  // The card is titled "Today's Sales" and its count and total are today's
+  // (loadTodayStats), so the list must be today's too. It used to show the last
+  // 10 sales of any day under that heading. Same filter as loadTodayStats, so
+  // the rows always add up to the total printed above them.
   const loadRecentSales = async () => {
     const { data } = await supabase.from('vouchers')
       .select('ref, description, total_amount, payment_method, posting_date, status, customers(name, whatsapp)')
-      .eq('type', 'cash_sale').order('created_at', { ascending: false }).limit(10)
+      .eq('type', 'cash_sale').eq('posting_date', today()).order('created_at', { ascending: false }).limit(500)
     if (data) setRecentSales(data)
   }
 
@@ -902,6 +906,11 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
       ? PAYMENT_METHODS.slice(0, 2)
       : [PAYMENT_METHODS[0], ...PAYMENT_METHODS.filter(m => m.id === selectedMethod)]
 
+  // Say what the sale's status really is. Anything that was not a draft used to
+  // be labelled "Posted", whatever it was.
+  const saleStatusLabel = (st: string | null | undefined) =>
+    st === 'draft' ? 'POD' : st === 'posted' ? 'Posted' : (st || 'unknown').replace(/_/g, ' ')
+
   const PayBtn = ({ method }: { method: PaymentMethod }) => {
     const isSelected = selectedMethod === method.id
     return (
@@ -997,13 +1006,34 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
               <div className="card-title">Today's Sales — {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
               <div className="card-sub">{todayStats.count} transactions · {tzs(todayStats.total)} total</div>
             </div>
-            <button className="btn btn-ghost btn-sm" onClick={() => onNav?.('sales-day-book')}>Full Register →</button>
+            <button className="btn btn-ghost btn-sm" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} onClick={() => onNav?.('sales-day-book')}>Full Register →</button>
           </div>
           {recentSales.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text3)' }}>
               <div style={{ fontSize: 32, marginBottom: 10 }}></div>
               <div style={{ fontSize: 14 }}>No sales yet today</div>
               <div style={{ fontSize: 12, color: 'var(--text3)', marginTop: 4 }}>Click + New Cash Sale to start</div>
+            </div>
+          ) : isMobile ? (
+            /* A four-column table does not fit a phone: amounts broke across
+               lines ("30,00 / 0"). Each sale is two lines instead, and the
+               amount never wraps. */
+            <div>
+              {recentSales.map((s, i) => (
+                <div key={i} style={{ padding: '10px 0', borderTop: i ? '1px solid var(--border)' : 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                    <div className="td-bold" style={{ flex: 1, minWidth: 0, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{(s.customers as any)?.name || s.description}</div>
+                    <div className="td-mono td-green" style={{ fontWeight: 600, fontSize: 14, whiteSpace: 'nowrap' }}>{s.total_amount?.toLocaleString()}</div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                    <div style={{ flex: 1, minWidth: 0, fontSize: 11, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontFamily: 'var(--mono)' }}>{[s.ref, (s.customers as any)?.whatsapp].filter(Boolean).join(' · ')}</span>
+                      {s.payment_method ? <span style={{ color: 'var(--text2)' }}> · {s.payment_method}</span> : null}
+                    </div>
+                    <span className={`pill ${s.status === 'posted' ? 'pill-green' : 'pill-yellow'}`} style={{ fontSize: 10, whiteSpace: 'nowrap', flexShrink: 0 }}>{saleStatusLabel(s.status)}</span>
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
             <div className="table-wrap">
@@ -1014,7 +1044,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                     <tr key={i}>
                       <td>
                         <div className="td-bold">{(s.customers as any)?.name || s.description}</div>
-                        <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)' }}>{s.ref} · {(s.customers as any)?.whatsapp}</div>
+                        <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)' }}>{[s.ref, (s.customers as any)?.whatsapp].filter(Boolean).join(' · ')}</div>
                       </td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1023,7 +1053,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
                         </div>
                       </td>
                       <td className="td-right td-mono td-green" style={{ fontWeight: 600 }}>{s.total_amount?.toLocaleString()}</td>
-                      <td><span className={`pill ${s.status === 'posted' ? 'pill-green' : 'pill-yellow'}`} style={{ fontSize: 10 }}>{s.status === 'draft' ? 'POD' : 'Posted '}</span></td>
+                      <td><span className={`pill ${s.status === 'posted' ? 'pill-green' : 'pill-yellow'}`} style={{ fontSize: 10, whiteSpace: 'nowrap' }}>{saleStatusLabel(s.status)}</span></td>
                     </tr>
                   ))}
                 </tbody>
