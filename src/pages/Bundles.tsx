@@ -104,17 +104,22 @@ export default function Bundles(_props: Props) {
         </div>
       </>)}
 
-      {showForm && (<div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, width: '94%', maxWidth: 640, maxHeight: '90vh', overflow: 'auto' }}>
+      {/* zIndex above the phone's bottom bar (900): at 100 the bar sat on top of
+          this window and covered its Update button. The window is a column with
+          the buttons in a footer outside the scrolling part, so Cancel and
+          Update stay in view however long the product list gets. dvh is the
+          height actually visible on a phone, browser bars excluded. */}
+      {showForm && (<div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}>
+        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 20, width: '94%', maxWidth: 640, maxHeight: 'min(90vh, calc(100dvh - 24px))', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><div style={{ fontFamily: 'var(--display)', fontSize: 17, fontWeight: 800 }}>{editBundle ? 'Edit Bundle' : 'New Bundle'}</div><button onClick={() => setShowForm(false)} style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, width: 30, height: 30, cursor: 'pointer', color: 'var(--text3)', fontSize: 16, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>x</button></div>
-          <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12 }}>
+          <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16, flex: 1, minHeight: 0, overflowY: 'auto' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)', gap: 12 }}>
               <div><label style={{ fontSize: 11, color: 'var(--text3)', display: 'block', marginBottom: 4 }}>Bundle Code</label><input className="form-input" placeholder="e.g. BDL-001" value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} /></div>
               <div><label style={{ fontSize: 11, color: 'var(--text3)', display: 'block', marginBottom: 4 }}>Bundle Name</label><input className="form-input" placeholder="e.g. New Mom Essentials" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
             </div>
             <div><label style={{ fontSize: 11, color: 'var(--text3)', display: 'block', marginBottom: 4 }}>Description</label><input className="form-input" placeholder="Short description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></div>
             <div><label style={{ fontSize: 11, color: 'var(--text3)', display: 'block', marginBottom: 8 }}>Products in Bundle</label>
-              {form.items.map((item, i) => (<div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 60px auto', gap: 6, marginBottom: 6, alignItems: 'center' }}>
+              {form.items.map((item, i) => (<div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 60px auto', gap: 6, marginBottom: 6, alignItems: 'center' }}>
                 <select className="form-input" style={{ fontSize: 12 }} value={item.product_id} onChange={e => { const items = [...form.items]; items[i] = { ...items[i], product_id: e.target.value }; setForm({ ...form, items }) }}><option value="">Select product</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} ({tzs(p.selling_price)})</option>)}</select>
                 <input type="number" className="form-input" style={{ textAlign: 'center', fontSize: 13, fontWeight: 700 }} min={1} value={item.qty} onChange={e => { const items = [...form.items]; items[i] = { ...items[i], qty: parseInt(e.target.value) || 1 }; setForm({ ...form, items }) }} />
                 {form.items.length > 1 ? <button onClick={() => setForm({ ...form, items: form.items.filter((_, idx) => idx !== i) })} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 16 }}>x</button> : <div />}
@@ -126,8 +131,8 @@ export default function Bundles(_props: Props) {
               <div style={{ marginTop: 10 }}><label style={{ fontSize: 11, color: 'var(--text3)', display: 'block', marginBottom: 4 }}>Bundle Price (TZS)</label><input type="number" className="form-input" style={{ fontFamily: 'var(--mono)', fontSize: 16, fontWeight: 800 }} value={form.bundle_price} onChange={e => setForm({ ...form, bundle_price: parseFloat(e.target.value) || 0 })} /></div>
               {form.bundle_price > 0 && individualTotal > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 700, padding: '10px 0 0', borderTop: '1px solid var(--border)', marginTop: 10 }}><span style={{ color: 'var(--accent)' }}>Customer saves</span><span style={{ fontFamily: 'var(--mono)', color: formSavings > 0 ? 'var(--green)' : 'var(--red)' }}>{tzs(formSavings)} ({formSavingsPct}%)</span></div>}
             </div>
-            <div style={{ display: 'flex', gap: 8 }}><button className="btn btn-ghost" style={{ flex: 1, justifyContent: 'center' }} onClick={() => setShowForm(false)}>Cancel</button><button className="btn btn-primary" style={{ flex: 2, justifyContent: 'center', opacity: saving ? 0.6 : 1 }} onClick={save} disabled={saving}>{saving ? 'Saving...' : editBundle ? 'Update Bundle' : 'Create Bundle'}</button></div>
           </div>
+          <div style={{ display: 'flex', gap: 8, padding: '12px 24px max(12px, env(safe-area-inset-bottom, 0px))', borderTop: '1px solid var(--border)', flexShrink: 0, background: 'var(--surface)' }}><button className="btn btn-ghost" style={{ flex: 1, justifyContent: 'center', minHeight: 44 }} onClick={() => setShowForm(false)}>Cancel</button><button className="btn btn-primary" style={{ flex: 2, justifyContent: 'center', minHeight: 44, opacity: saving ? 0.6 : 1 }} onClick={save} disabled={saving}>{saving ? 'Saving...' : editBundle ? 'Update Bundle' : 'Create Bundle'}</button></div>
         </div>
       </div>)}
       {toast && <Toast message={toast} type={toastType} onClose={() => setToast('')} />}
