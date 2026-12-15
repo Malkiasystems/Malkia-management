@@ -8,6 +8,7 @@ import { nextRef } from '../../lib/refs'
 import { today, tzs } from '../../lib/utils'
 import { useVoucherDraft } from '../../lib/useVoucherDraft'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 interface DBSupplier { id: string; name: string; balance_tzs: number; currency: string }
@@ -86,7 +87,7 @@ export default function PurchaseInvoice({ onNav }: Props) {
   const total = lines.reduce((s, l) => s + l.amount, 0)
   // No VAT on purchases — VAT is only on sales
 
-  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   const post = async () => {
     if (!form.supplierRef.trim() || !form.grnRef.trim()) { showToast('Enter the supplier invoice number and the posted GRN reference.', 'error'); return }

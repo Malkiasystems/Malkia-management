@@ -21,6 +21,7 @@ import { printHtmlDocument } from '../../lib/printDocument'
 import './SalesInvoice.css'
 import { useIsMobile } from '../../lib/useIsMobile'
 import { creditDaysOf, invoiceDueDate } from '../../lib/dueDate'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props {
   onNav: (p: Page) => void
@@ -518,7 +519,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   // IS the revenue (no VAT split). Toggle lives in Settings → Tax.
   const vat = vatEnabled ? Math.round(subtotal * vatRate / (100 + vatRate)) : 0
   const netRevenue = subtotal - vat
-  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   const post = async () => {
     // A due date before the invoice date is always a mistake (a mistyped year,

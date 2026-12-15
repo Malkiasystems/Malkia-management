@@ -13,6 +13,7 @@ import { postKitAssembly } from '../../lib/kitAssemblyPost'
 import type { KitAssemblyMode } from '../../lib/kitAssemblyPost'
 import { createProduct } from '../../lib/productPost'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 interface DBProduct { id: string; sku: string; name: string; category: string; unit: string; cost_price: number; selling_price: number; qty_on_hand: number }
@@ -48,7 +49,7 @@ export default function KitAssembly({ onNav }: Props) {
   const [qc, setQc] = useState({ sku: '', name: '', category: 'Kits', unit: 'pcs', selling_price: 0, locationCode: '' })
   const [savingQC, setSavingQC] = useState(false)
 
-  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   const loadProducts = useCallback(async () => {
     const { data } = await supabase.from('products')

@@ -17,6 +17,7 @@ import type { Page } from '../../lib/types'
 import { getPettyCashCeiling, getExpenseVendorRules } from '../../lib/expenseSettings'
 import { consumeExpensePrefill } from '../../lib/expensePrefill'
 import CategorySelect from '../../components/CategorySelect'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 interface ExpLine { desc: string; amount: number; accountId: string }
@@ -89,7 +90,7 @@ export default function PettyCash({ onNav }: Props) {
   }
   const total = lines.reduce((s, l) => s + (l.amount || 0), 0)
   const vendorMissing = requireVendor && !supplierId
-  const showToast = (msg: string, type: 'success'|'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success'|'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   // ─── Live approval pre-check ──────────────────────────────────────────
   // Run checkApprovalRequired whenever the total changes so the UI can

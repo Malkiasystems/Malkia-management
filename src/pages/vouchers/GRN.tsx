@@ -10,6 +10,7 @@ import { today, tzs } from '../../lib/utils'
 import { useVoucherDraft } from '../../lib/useVoucherDraft'
 import { useUserLocation } from '../../lib/useUserLocation'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 interface DBProduct { id: string; sku: string; name: string; cost_price: number; qty_on_hand: number }
@@ -108,7 +109,7 @@ export default function GRN({ onNav }: Props) {
 
   const totalCost = lines.reduce((s, l) => s + l.amount, 0)
 
-  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   const post = async () => {
     if (!form.supplier) { showToast('Please select a supplier', 'error'); return }

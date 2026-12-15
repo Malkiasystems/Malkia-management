@@ -23,6 +23,7 @@ import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import ComingSoon from './pages/ComingSoon'
 import StockDashboard from './pages/StockDashboard'
+import { takePostedNotice } from './lib/postedNotice'
 
 // ============================================================================
 // PERFORMANCE: Lazy load everything else (loaded on demand)
@@ -453,6 +454,15 @@ function AppContent() {
   }
 
   const [page, setPage] = useState<Page>(() => hashToPage())
+  const [voucherKey, setVoucherKey] = useState(0)
+  const [postedNotice, setPostedNotice] = useState('')
+  useEffect(() => {
+    if (!postedNotice) return
+    const t = setTimeout(() => setPostedNotice(''), 9000)
+    return () => clearTimeout(t)
+  }, [postedNotice])
+  // The notice belongs to the screen it was posted on; leaving that screen drops it.
+  useEffect(() => { setPostedNotice('') }, [page])
   const [history, setHistory] = useState<Page[]>([])
   const [editVoucherId, setEditVoucherId] = useState<string | null>(null)
   const [statementCustomerId, setStatementCustomerId] = useState<string | null>(null)
@@ -537,6 +547,19 @@ function AppContent() {
     setHistory(h => [...h.slice(-19), page])
     setPage(p)
     pageToHash(p)
+  }
+
+  // After posting, a voucher screen asks to go to 'vouchers'. By decision
+  // (15 Dec 2026) it stays where it is instead, with a fresh form ready for
+  // the next entry: someone posting ten payments should not be thrown to the
+  // All Vouchers list after each one. Changing the key remounts the screen,
+  // which resets every field the same way opening it from the menu does. The
+  // screen's own "posted" message is carried over and shown above the form.
+  const voucherNav = (p: Page) => {
+    if (p !== 'vouchers') { navigate(p); return }
+    setPostedNotice(takePostedNotice() || 'Saved. This form is ready for the next entry.')
+    setVoucherKey(k => k + 1)
+    document.querySelector('.app-content-scroll')?.scrollTo({ top: 0 })
   }
 
   const navigateToEdit = (p: Page, voucherId: string) => {
@@ -667,9 +690,9 @@ function AppContent() {
       case 'ar-reminders':      return <ArReminders />
       case 'day-close':         return <DayClose onNav={navigate} />
       case 'settings':          return <Settings onNav={navigate} />
-      case 'cash-payment':      return <CashPayment onNav={navigate} />
+      case 'cash-payment':      return <CashPayment key={voucherKey} onNav={voucherNav} />
       case 'new-expense':       return <NewExpense onNav={navigate} />
-      case 'bank-payment':      return <CashPayment onNav={navigate} />  // legacy alias — single Payment Voucher handles both
+      case 'bank-payment':      return <CashPayment key={voucherKey} onNav={voucherNav} />  // legacy alias — single Payment Voucher handles both
       case 'cash-receipt':              return <CashReceipt onNav={navigate} prefill={receiptPrefill ?? undefined} />
       // Legacy routes: 'bank-receipt' was a redundant variant; the new
       // unified Receipt Voucher handles cash, bank, and batch. Old URLs
@@ -678,23 +701,23 @@ function AppContent() {
       // inside the unified page.
       case 'bank-receipt':              return <CashReceipt onNav={navigate} />
       case 'customer-receipt-batch':    return <CashReceipt onNav={navigate} />
-      case 'bank-transfer':     return <BankTransfer onNav={navigate} />
-      case 'petty-cash':        return <PettyCash onNav={navigate} />
-      case 'contra':            return <ContraEntry onNav={navigate} />
+      case 'bank-transfer':     return <BankTransfer key={voucherKey} onNav={voucherNav} />
+      case 'petty-cash':        return <PettyCash key={voucherKey} onNav={voucherNav} />
+      case 'contra':            return <ContraEntry key={voucherKey} onNav={voucherNav} />
       case 'cash-sale':         return <CashSale editVoucherId={editVoucherId} onClearEdit={() => setEditVoucherId(null)} onNav={navigate} />
       case 'sales':             return <CashSale editVoucherId={editVoucherId} onClearEdit={() => setEditVoucherId(null)} onNav={navigate} />
-      case 'sales-invoice':     return <SalesInvoice onNav={navigate} editVoucherId={editVoucherId || undefined} onClearEdit={() => setEditVoucherId(null)} />
-      case 'proforma':          return <ProformaInvoice onNav={navigate} editVoucherId={editVoucherId || undefined} onClearEdit={() => setEditVoucherId(null)} />
+      case 'sales-invoice':     return <SalesInvoice key={voucherKey} onNav={voucherNav} editVoucherId={editVoucherId || undefined} onClearEdit={() => setEditVoucherId(null)} />
+      case 'proforma':          return <ProformaInvoice key={voucherKey} onNav={voucherNav} editVoucherId={editVoucherId || undefined} onClearEdit={() => setEditVoucherId(null)} />
       case 'proformas-list':    return <ProformasList onNav={navigate} onEdit={navigateToEdit} />
-      case 'sales-return':      return <SalesReturn onNav={navigate} />
-      case 'debit-note':        return <DebitNote onNav={navigate} />
-      case 'credit-note':       return <CreditNote onNav={navigate} />
-      case 'purchase-order':    return <PurchaseOrder onNav={navigate} />
-      case 'grn':               return <GRN onNav={navigate} />
-      case 'purchase-invoice':  return <PurchaseInvoice onNav={navigate} />
-      case 'purchase':          return <Purchase onNav={navigate} />
-      case 'purchase-return':   return <PurchaseReturn onNav={navigate} />
-      case 'opening-stock':     return <OpeningStock onNav={navigate} />
+      case 'sales-return':      return <SalesReturn key={voucherKey} onNav={voucherNav} />
+      case 'debit-note':        return <DebitNote key={voucherKey} onNav={voucherNav} />
+      case 'credit-note':       return <CreditNote key={voucherKey} onNav={voucherNav} />
+      case 'purchase-order':    return <PurchaseOrder key={voucherKey} onNav={voucherNav} />
+      case 'grn':               return <GRN key={voucherKey} onNav={voucherNav} />
+      case 'purchase-invoice':  return <PurchaseInvoice key={voucherKey} onNav={voucherNav} />
+      case 'purchase':          return <Purchase key={voucherKey} onNav={voucherNav} />
+      case 'purchase-return':   return <PurchaseReturn key={voucherKey} onNav={voucherNav} />
+      case 'opening-stock':     return <OpeningStock key={voucherKey} onNav={voucherNav} />
       case 'bank-opening-balance': return <BankOpeningBalance onNav={navigate} />
       case 'loans':             return <Loans onNav={navigate} />
       case 'new-loan':          return <NewLoan onNav={navigate} />
@@ -702,7 +725,7 @@ function AppContent() {
       case 'loan-repayment':    return <LoanRepayment onNav={navigate} />
       case 'attendance-kiosk':  return <AttendanceKiosk />
       case 'attendance-checkin': return <AttendanceCheckIn />
-      case 'stock-adjustment':  return <StockAdjustment onNav={navigate} />
+      case 'stock-adjustment':  return <StockAdjustment key={voucherKey} onNav={voucherNav} />
       case 'stock-transfer':    return <StockTransfer onNav={navigate} />
       case 'stock-transfer-approvals': return <IncomingTransfers onNav={navigate} />
       case 'stock-transfer-outgoing': return <IncomingTransfers onNav={navigate} initialTab="outgoing" />
@@ -712,10 +735,10 @@ function AppContent() {
         if (!statementCustomerId) { navigate('customers'); return null }
         return <CustomerStatement customerId={statementCustomerId} onNav={navigate} />
       case 'suppliers':         return <Suppliers onNav={navigate} />
-      case 'journal-entry':     return <JournalEntry onNav={navigate} />
+      case 'journal-entry':     return <JournalEntry key={voucherKey} onNav={voucherNav} />
       case 'import-order':      return <ImportOrder onNav={navigate} />
       case 'internal-use':      return <InternalUse onNav={navigate} />
-      case 'kit-assembly':      return <KitAssembly onNav={navigate} />
+      case 'kit-assembly':      return <KitAssembly key={voucherKey} onNav={voucherNav} />
       case 'internal-use-report': return <InternalUseReport onNav={navigate} />
       case 'internal-use-returns': return <InternalUseReturns onNav={navigate} />
       case 'data-import':       return <DataImport />
@@ -834,6 +857,18 @@ function AppContent() {
                       style={{ padding: '5px 14px', fontSize: 11, fontWeight: effectiveHrmMode === 'company' ? 800 : 500, background: effectiveHrmMode === 'company' ? '#22c55e' : 'transparent', color: effectiveHrmMode === 'company' ? '#fff' : 'var(--text3)', border: 'none', cursor: 'pointer' }}
                     >Company</button>
                   </div>
+                </div>
+              )}
+              {postedNotice && (
+                <div role="status" aria-live="polite" style={{
+                  position: 'sticky', top: 8, zIndex: 40, margin: '8px 12px 0', padding: '10px 14px',
+                  display: 'flex', alignItems: 'center', gap: 10, borderRadius: 10,
+                  background: 'var(--green-dim)', border: '1px solid var(--green)', color: 'var(--text)', fontSize: 13, fontWeight: 600,
+                }}>
+                  <span style={{ color: 'var(--green)' }}>✓</span>
+                  <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{postedNotice}</span>
+                  <button type="button" aria-label="Dismiss" onClick={() => setPostedNotice('')}
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text3)', fontSize: 16, lineHeight: 1 }}>×</button>
                 </div>
               )}
               <Suspense key={isHrmPage ? JSON.stringify([user?.id, effectiveHrmMode, linkedEmployeeId]) : undefined} fallback={<PageLoader />}>

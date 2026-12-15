@@ -10,6 +10,7 @@ import { useAuth } from '../../lib/useAuth'
 import { checkApprovalRequired, submitForApproval } from '../../lib/useApproval'
 import { useUserLocation } from '../../lib/useUserLocation'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 interface DBProduct { id: string; sku: string; name: string; qty_on_hand: number; cost_price: number }
@@ -56,7 +57,7 @@ export default function StockAdjustment({ onNav }: Props) {
     const nl = [...lines]; nl[i] = { ...nl[i], [k]: v as never }; setLines(nl)
   }
 
-  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   const post = async () => {
     if (lines.every(l => !l.productId)) { showToast('Please select at least one product', 'error'); return }

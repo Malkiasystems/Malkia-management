@@ -8,6 +8,7 @@ import Toast from '../../components/Toast'
 import { today, tzs, getPostedBy } from '../../lib/utils'
 import { useUserLocation } from '../../lib/useUserLocation'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 interface OSLine { productId: string; name: string; qty: number; cost: number; amount: number }
@@ -57,7 +58,7 @@ export default function OpeningStock({ onNav }: Props) {
   }
 
   const total = lines.reduce((s, l) => s + l.amount, 0)
-  const showToast = (msg: string, type: 'success'|'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success'|'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   const post = async () => {
     if (alreadyPosted) { showToast('Opening stock already posted. Cannot post twice.', 'error'); return }

@@ -12,6 +12,7 @@ import { useAuth } from '../../lib/useAuth'
 import { checkApprovalRequired, submitForApproval } from '../../lib/useApproval'
 import { useUserLocation } from '../../lib/useUserLocation'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 
@@ -253,7 +254,7 @@ export default function CreditNote({ onNav }: Props) {
   const customerId = original?.customer_id || selectedCust?.id || null
 
   // ── POST ─────────────────────────────────────────────────
-  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   // ─── Approval submission ───────────────────────────────────────────────
   const submitCreditNoteForApproval = async (amount: number, reason: string) => {

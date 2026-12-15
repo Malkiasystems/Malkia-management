@@ -14,6 +14,7 @@ import type { Page } from '../../lib/types'
 import { MalkiaProforma, DEFAULT_PROFORMA } from '../ProformaTemplate'
 import type { ProformaSettings, ProformaVoucher } from '../ProformaTemplate'
 import { printHtmlDocument } from '../../lib/printDocument'
+import { rememberToast } from '../../lib/postedNotice'
 
 // ─────────────────────────────────────────────────────────────────────────────
 interface Props {
@@ -106,7 +107,7 @@ export default function ProformaInvoice({ onNav, editVoucherId, onClearEdit }: P
     salesperson: getPostedBy(),
   })
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
-  const showToast = (m: string, t: 'success' | 'error' = 'success') => { setToast(m); setToastType(t) }
+  const showToast = (m: string, t: 'success' | 'error' = 'success') => { rememberToast(m, t); setToast(m); setToastType(t) }
 
   // ─── Draft persistence ─────────────────────────────────────────────────
   type PFDraft = { form: typeof form; lines: PFLine[]; selectedCust: DBCustomer | null }

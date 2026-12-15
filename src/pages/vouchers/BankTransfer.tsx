@@ -15,6 +15,7 @@ import {
 } from '../../lib/cashPolicy'
 import { checkApprovalRequired, submitForApproval } from '../../lib/useApproval'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 interface DBAccount { id: string; code: string; name: string }
@@ -65,7 +66,7 @@ export default function BankTransfer({ onNav }: Props) {
     setForm(f => ({ ...f, ref }))
   }
 
-  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   const [cashPolicy, setCashPolicy] = useState<NegativeCashPolicy>('allow')
   useEffect(() => { loadNegativeCashPolicy().then(setCashPolicy) }, [])

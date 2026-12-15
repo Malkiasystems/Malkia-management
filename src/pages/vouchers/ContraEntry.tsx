@@ -12,6 +12,7 @@ import Toast from '../../components/Toast'
 import { nextRef, insertJournalWithRetry } from '../../lib/refs'
 import { today, tzs, getPostedBy } from '../../lib/utils'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 
@@ -38,7 +39,7 @@ export default function ContraEntry({ onNav }: Props) {
     setForm(f => ({ ...f, ref }))
   }
 
-  const showToast = (msg: string, type: 'success'|'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success'|'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   const post = async () => {
     if (!form.fromId || !form.toId) { showToast('Select both accounts', 'error'); return }

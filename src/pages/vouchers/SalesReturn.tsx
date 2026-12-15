@@ -12,6 +12,7 @@ import { useSettings } from '../../lib/settingsLoader'
 import { checkApprovalRequired, submitForApproval } from '../../lib/useApproval'
 import { useUserLocation } from '../../lib/useUserLocation'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 interface StockLoc { id: string; code: string; name: string }
@@ -70,7 +71,7 @@ export default function SalesReturn({ onNav }: Props) {
 
   const total = lines.reduce((s, l) => s + l.amount, 0)
   const cogsReversal = lines.reduce((s, l) => s + l.costPrice * l.qty, 0)
-  const showToast = (msg: string, type: 'success'|'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success'|'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   const post = async () => {
     if (!form.customer.trim()) { showToast('Customer name required', 'error'); return }

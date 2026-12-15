@@ -22,6 +22,7 @@ import QuickAddPayee, { type PayeeRole } from '../../components/QuickAddPayee'
 import { GuideTip } from '../../components/GuideMode'
 import { getExpenseVendorRules } from '../../lib/expenseSettings'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 
@@ -211,7 +212,7 @@ export default function CashPayment({ onNav }: Props) {
   const expenseAccounts = accounts.filter(a => ['liability', 'expense', 'cogs'].includes(a.type))
 
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
-    setToast(msg); setToastType(type)
+    rememberToast(msg, type); setToast(msg); setToastType(type)
   }
 
   // Create a pending voucher + approval request. On approval, executeCashPayment

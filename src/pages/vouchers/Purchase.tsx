@@ -12,6 +12,7 @@ import { useVoucherDraft } from '../../lib/useVoucherDraft'
 import { useAuth } from '../../lib/useAuth'
 import { useUserLocation } from '../../lib/useUserLocation'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 interface DBProduct { id: string; sku: string; name: string; cost_price: number; qty_on_hand: number }
@@ -208,7 +209,7 @@ export default function Purchase({ onNav }: Props) {
   const totalCost = lines.reduce((s, l) => s + (l.amount || 0), 0)
 
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
-    setToast(msg); setToastType(type)
+    rememberToast(msg, type); setToast(msg); setToastType(type)
   }
 
   // Bank/Cash accounts to choose from for "Pay now"

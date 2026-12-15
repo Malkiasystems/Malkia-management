@@ -8,6 +8,7 @@ import { today, getPostedBy } from '../../lib/utils'
 import { validatePostingDate } from '../../lib/dateValidation'
 import { useAuth } from '../../lib/useAuth'
 import type { Page, JournalLine } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 interface DBAccount { id: string; code: string; name: string; category?: string; balance?: number }
@@ -54,7 +55,7 @@ export default function JournalEntry({ onNav }: Props) {
   const totalCr = jLines.reduce((s, l) => s + (l.cr || 0), 0)
   const balanced = totalDr === totalCr && totalDr > 0
 
-  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   // ── loan-mode helpers ──
   const loanAccounts = accounts.filter(a => a.category === 'Loans')

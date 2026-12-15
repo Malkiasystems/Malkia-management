@@ -6,6 +6,7 @@ import Toast from '../../components/Toast'
 import { nextRef } from '../../lib/refs'
 import { today, tzs } from '../../lib/utils'
 import type { Page } from '../../lib/types'
+import { rememberToast } from '../../lib/postedNotice'
 
 interface Props { onNav: (p: Page) => void }
 
@@ -34,7 +35,7 @@ export default function DebitNote({ onNav }: Props) {
     if (data && data.length > 0) { setCustResults(data); setShowDrop(true) }
   }
 
-  const showToast = (msg: string, type: 'success'|'error' = 'success') => { setToast(msg); setToastType(type) }
+  const showToast = (msg: string, type: 'success'|'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
   const post = async () => {
     if (!selectedCust) { showToast('Choose a customer from the search results.', 'error'); return }
