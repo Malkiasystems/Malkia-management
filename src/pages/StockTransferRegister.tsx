@@ -1,7 +1,7 @@
 import { useIsMobile } from '../lib/useIsMobile'
 import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
 import MobileDisclosure from '../components/MobileDisclosure'
-import { useState, useEffect, Fragment } from 'react'
+import { useState, useEffect, useRef, useCallback, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
 import { tzs, localIso } from '../lib/utils'
 import { useCategories } from '../lib/useCategories'
@@ -47,6 +47,18 @@ export default function StockTransferRegister() {
   const [loading, setLoading] = useState(true)
   // Which transfer's line items are expanded, and a per-ref cache of lines.
   const [expanded, setExpanded] = useState<string | null>(null)
+  // Visible width of the table's scroll box, for the expanded details panel.
+  const [wrapW, setWrapW] = useState(0)
+  const wrapObserver = useRef<ResizeObserver | null>(null)
+  const wrapRef = useCallback((el: HTMLDivElement | null) => {
+    wrapObserver.current?.disconnect()
+    wrapObserver.current = null
+    if (!el) return
+    const measure = () => setWrapW(el.clientWidth)
+    measure()
+    wrapObserver.current = new ResizeObserver(measure)
+    wrapObserver.current.observe(el)
+  }, [])
   const [linesByRef, setLinesByRef] = useState<Record<string, TransferLine[] | 'loading'>>({})
   // Default to start of the current year (not current month) so the register
   // shows transfer history by default instead of hiding it behind a 1-day window.
@@ -274,7 +286,7 @@ export default function StockTransferRegister() {
           {filtered.length === 0 ? (
             <div style={{ textAlign:'center',padding:'40px 0',color:'var(--text3)' }}>No stock transfers found for this period.</div>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap" ref={wrapRef} style={{ ['--str-wrap-w' as string]: wrapW ? `${wrapW}px` : '100%' }}>
               <CompactRecordTable columns={['', 'Date', 'Reference', 'From', '', 'To', 'Description', ...(hideMoney ? [] : ['Value at cost']), 'Posted by', 'Status', null]}>
                 <thead>
                   <tr>
@@ -282,9 +294,9 @@ export default function StockTransferRegister() {
                     <th>Date</th>
                     <th>Ref</th>
                     <th>From</th>
-                    <th style={{ width:24 }}></th>
+                    <th style={{ width:24, padding:0 }}></th>
                     <th>To</th>
-                    <th>Description</th>
+                    <th style={{ width:'100%', maxWidth:0, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>Description</th>
                     {!hideMoney && <th className="td-right">Value at Cost</th>}
                     <th>Posted By</th>
                     <th>Status</th>
@@ -305,8 +317,8 @@ export default function StockTransferRegister() {
                             if (open) loadLines(r.ref)
                           }}>
                           <td style={{ textAlign:'center',color:'var(--text3)',fontSize:12 }}>{isOpen ? '▾' : '▸'}</td>
-                          <td className="td-mono" style={{ fontSize:11,color:'var(--text3)' }}>{r.posting_date}</td>
-                          <td className="td-mono td-amber" style={{ fontSize:11,fontWeight:700 }}>{r.ref}</td>
+                          <td className="td-mono" style={{ fontSize:11,color:'var(--text3)',whiteSpace:'nowrap' }}>{r.posting_date}</td>
+                          <td className="td-mono td-amber" style={{ fontSize:11,fontWeight:700,whiteSpace:'nowrap' }}>{r.ref}</td>
                           <td>
                             <div style={{ display:'flex',alignItems:'center',gap:6 }}>
                               <span style={{ fontFamily:'var(--mono)',fontSize:10,fontWeight:800,color:'var(--accent)',background:'var(--accent-dim)',padding:'1px 6px',borderRadius:4 }}>
@@ -315,7 +327,7 @@ export default function StockTransferRegister() {
                               <span style={{ fontSize:11,color:'var(--text3)' }}>{r.from_location.split(' — ')[1] || ''}</span>
                             </div>
                           </td>
-                          <td style={{ textAlign:'center' }}>
+                          <td style={{ textAlign:'center', padding:0 }}>
                             <Ic n="arrow" s={12} c="var(--blue)" />
                           </td>
                           <td>
@@ -326,7 +338,10 @@ export default function StockTransferRegister() {
                               <span style={{ fontSize:11,color:'var(--text3)' }}>{r.to_location.split(' — ')[1] || ''}</span>
                             </div>
                           </td>
-                          <td style={{ fontSize:11,color:'var(--text3)',maxWidth:200,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' }}>{r.description}</td>
+                          {/* width 100% + maxWidth 0: this column takes whatever room is left and
+                              shortens with "…", so on a narrower screen it gives way first and
+                              Status and the PDF button stay in view. It repeats From and To. */}
+                          <td title={r.description} style={{ fontSize:11,color:'var(--text3)',width:'100%',maxWidth:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' }}>{r.description}</td>
                           {!hideMoney && <td className="td-right td-mono" style={{ fontSize:12,fontWeight:600,color:'var(--accent)' }}>{(r.total_amount||0).toLocaleString()}</td>}
                           <td style={{ fontSize:11,color:'var(--text3)' }}>{r.posted_by||'—'}</td>
                           <td>{(() => {
@@ -352,7 +367,11 @@ export default function StockTransferRegister() {
                               ) : lines.length === 0 ? (
                                 <div style={{ padding:'12px 0',color:'var(--text3)',fontSize:12 }}>No line items recorded for this transfer.</div>
                               ) : (
-                                <div style={{ padding:'10px 0' }}>
+                                /* Pinned to the visible width of the table, not the table's full
+                                   width: when the table is wider than the screen and scrolls
+                                   sideways, the items, their quantities and the print button
+                                   stay in view instead of sliding off the edge. */
+                                <div style={{ padding:'10px 0', position:'sticky', left:14, width:'calc(var(--str-wrap-w) - 28px)', maxWidth:'100%', boxSizing:'border-box' }}>
                                   <div style={{ fontSize:10,fontWeight:700,color:'var(--text3)',marginBottom:8,textTransform:'uppercase',letterSpacing:'.5px' }}>
                                     Items transferred · {r.from_location.split(' — ')[0]} → {r.to_location.split(' — ')[0]}
                                   </div>
