@@ -1,4 +1,4 @@
-import { useState, useEffect, useId, useMemo, useRef } from 'react'
+import { useState, useEffect, useId, useMemo, useRef, lazy, Suspense } from 'react'
 import { useSalespeople } from '../../lib/useSalespeople'
 import { salespersonCodeFor } from '../../lib/salespersonCode'
 import { invoiceFileName } from '../../lib/invoiceFileName'
@@ -22,6 +22,10 @@ import './SalesInvoice.css'
 import { useIsMobile } from '../../lib/useIsMobile'
 import { creditDaysOf, invoiceDueDate } from '../../lib/dueDate'
 import { rememberToast } from '../../lib/postedNotice'
+
+// Loaded only when someone opens them from the invoice.
+const CustomerStatementPeek = lazy(() => import('../CustomerStatement'))
+const CustomersPeek = lazy(() => import('../Customers'))
 
 interface Props {
   onNav: (p: Page) => void
@@ -111,6 +115,16 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   // Phone screens get shorter hint text so it is not cut off mid-word.
   const isMobile = useIsMobile()
   const { user, isSuperAdmin, can } = useAuth()
+  // The picked customer's statement or card, shown as a layer over the invoice
+  // so the invoice being written is not lost by leaving the page. Each button
+  // appears only for staff who can already open that screen from the menu.
+  const [peek, setPeek] = useState<null | 'statement' | 'card'>(null)
+  const canPeekStatement = isSuperAdmin() || can('accounting.view')
+  const canPeekCard = isSuperAdmin() || can('customers.view')
+  const peekNav = (p: Page) => {
+    if (p === 'customers') { setPeek(null); return }
+    if (window.confirm('This leaves the invoice you are working on. Continue?')) { setPeek(null); onNav(p) }
+  }
   // Registering a wholesale customer is manager-only (super admin or
   // 'customers.create'). Non-managers are told to ask a manager instead.
   const canManageCustomers = isSuperAdmin() || can('customers.create')
@@ -824,6 +838,28 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
       <div className="si-2pane">
         <div style={{ minWidth: 0 }}>
 
+      {peek && selectedCust && (
+        <div role="dialog" aria-modal="true" aria-label={peek === 'statement' ? 'Customer statement' : 'Customer card'}
+          style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'var(--bg)', display: 'flex', flexDirection: 'column' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderBottom: '1px solid var(--border)', background: 'var(--surface)' }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setPeek(null)}>← Back to invoice</button>
+            <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: 'var(--text3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {selectedCust.company || selectedCust.name} · your invoice is kept as you left it
+            </div>
+            {peek === 'card' && canPeekStatement && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPeek('statement')}>Statement</button>}
+            {peek === 'statement' && canPeekCard && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPeek('card')}>Customer card</button>}
+          </div>
+          <div style={{ flex: 1, overflow: 'auto' }}>
+            <Suspense fallback={<div style={{ padding: 40, textAlign: 'center', color: 'var(--text3)' }}>Loading…</div>}>
+              {peek === 'statement'
+                ? <CustomerStatementPeek customerId={selectedCust.id} onNav={peekNav} />
+                : <CustomersPeek key={selectedCust.id} openLedgerId={selectedCust.id} onNav={peekNav}
+                    onViewStatement={canPeekStatement ? () => setPeek('statement') : undefined} onCloseLedger={() => setPeek(null)} />}
+            </Suspense>
+          </div>
+        </div>
+      )}
+
       {/* ── CUSTOMER SELECTION (full width hero) ─────────────────────────── */}
       <div className="card" style={{ marginBottom: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -836,10 +872,20 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
             )}
           </div>
           {selectedCust && (
-            <button onClick={() => { setSelectedCust(null); setCustomerSkipped(false); set('customer', ''); set('wa', '') }}
-              style={{ fontSize: 11, color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>
-              Change customer
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              {canPeekStatement && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPeek('statement')}
+                  title="Open this customer's statement without leaving the invoice">Statement</button>
+              )}
+              {canPeekCard && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPeek('card')}
+                  title="Open this customer's card (invoices, payments, credit) without leaving the invoice">Customer card</button>
+              )}
+              <button onClick={() => { setSelectedCust(null); setCustomerSkipped(false); set('customer', ''); set('wa', '') }}
+                style={{ fontSize: 11, color: 'var(--text3)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}>
+                Change customer
+              </button>
+            </div>
           )}
         </div>
 

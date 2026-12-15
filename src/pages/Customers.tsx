@@ -205,7 +205,10 @@ function rankBySearch<T extends { name?: string | null; company?: string | null 
   return [...rows.filter(starts), ...rows.filter(r => !starts(r))]
 }
 
-export default function Customers({ onNav, onViewStatement, onReceipt, initialTab, onTabChange, openLedgerId, onLedgerChange }: { onNav?: (p: Page) => void; onViewStatement?: (customerId: string) => void; onReceipt?: (customerId: string) => void; initialTab?: 'cash'|'wholesale'; onTabChange?: (t: 'cash'|'wholesale') => void; openLedgerId?: string | null; onLedgerChange?: (id: string | null) => void }) {
+export default function Customers({ onNav, onViewStatement, onReceipt, initialTab, onTabChange, openLedgerId, onLedgerChange, onCloseLedger }: {
+  /** Set when one customer's card is shown on top of another screen (the sales
+   *  invoice). Back then closes the card instead of showing the customer list. */
+  onCloseLedger?: () => void; onNav?: (p: Page) => void; onViewStatement?: (customerId: string) => void; onReceipt?: (customerId: string) => void; initialTab?: 'cash'|'wholesale'; onTabChange?: (t: 'cash'|'wholesale') => void; openLedgerId?: string | null; onLedgerChange?: (id: string | null) => void }) {
   // Tabs: 'cash' = retail walk-ins; 'wholesale' = sales-invoice customers
   // (formerly labelled "Debtors"; see migration 009).
   // The tab is seeded from (and reported back to) the parent, so navigating away
@@ -896,7 +899,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
     return (
       <CashCustomerDetail
         customerId={selected.id}
-        onBack={() => setView('list')}
+        onBack={() => { if (onCloseLedger) { onCloseLedger(); return } setView('list') }}
         onViewStatement={onViewStatement}
         {...(onNav ? { onNav } : {})}
       />
@@ -934,7 +937,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
       <div className="page customer-ledger-page">
         <div className="page-header">
           <div className="customer-ledger-heading" style={{ display:'flex',alignItems:'center',gap:12 }}>
-            <button className="btn btn-ghost btn-sm" title="Back to the customer list" style={{ display:'flex',alignItems:'center',gap:6,whiteSpace:'nowrap',fontWeight:600,color:'var(--text)' }} onClick={() => { setView('list'); onLedgerChange?.(null); setRestored(false) }}>
+            <button className="btn btn-ghost btn-sm" title="Back to the customer list" style={{ display:'flex',alignItems:'center',gap:6,whiteSpace:'nowrap',fontWeight:600,color:'var(--text)' }} onClick={() => { if (onCloseLedger) { onCloseLedger(); return } setView('list'); onLedgerChange?.(null); setRestored(false) }}>
               <Ic n="back" s={15} /> Back to Customers
             </button>
             <div style={{ width:1,height:24,background:'var(--border)' }}></div>
