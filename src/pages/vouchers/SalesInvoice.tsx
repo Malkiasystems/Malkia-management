@@ -118,7 +118,11 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   // The picked customer's statement or card, shown as a layer over the invoice
   // so the invoice being written is not lost by leaving the page. Each button
   // appears only for staff who can already open that screen from the menu.
-  const [peek, setPeek] = useState<null | 'statement' | 'card'>(null)
+  const [peek, setPeekRaw] = useState<null | 'statement' | 'card'>(null)
+  // Which customer's card the layer is showing. Starts as the picked customer;
+  // "Back to Customers" inside the layer clears it, which shows the whole list.
+  const [peekLedgerId, setPeekLedgerId] = useState<string | null>(null)
+  const setPeek = (p: null | 'statement' | 'card') => { if (p === 'card') setPeekLedgerId(selectedCust?.id ?? null); setPeekRaw(p) }
   const canPeekStatement = isSuperAdmin() || can('accounting.view')
   const canPeekCard = isSuperAdmin() || can('customers.view')
   const peekNav = (p: Page) => {
@@ -853,8 +857,9 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
             <Suspense fallback={<div style={{ padding: 40, textAlign: 'center', color: 'var(--text3)' }}>Loading…</div>}>
               {peek === 'statement'
                 ? <CustomerStatementPeek customerId={selectedCust.id} onNav={peekNav} />
-                : <CustomersPeek key={selectedCust.id} openLedgerId={selectedCust.id} onNav={peekNav}
-                    onViewStatement={canPeekStatement ? () => setPeek('statement') : undefined} onCloseLedger={() => setPeek(null)} />}
+                : <CustomersPeek key={selectedCust.id} openLedgerId={peekLedgerId ?? undefined} onLedgerChange={setPeekLedgerId} onNav={peekNav}
+                    initialTab={(selectedCust as { customer_type?: string }).customer_type === 'cash' ? 'cash' : 'wholesale'}
+                    onViewStatement={canPeekStatement ? () => setPeek('statement') : undefined} />}
             </Suspense>
           </div>
         </div>

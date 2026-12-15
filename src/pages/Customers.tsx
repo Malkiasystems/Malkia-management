@@ -397,12 +397,18 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   useEffect(() => {
     if (restored || !openLedgerId || customers.length === 0) return
     const c = customers.find(x => x.id === openLedgerId)
-    if (c) { setRestored(true); openLedger(c) }
-    else {
-      // Saved id no longer matches a customer (hidden/deleted): back to
-      // the list and forget the key, otherwise 'restoring' would strand.
-      setRestored(true); setView('list'); onLedgerChange?.(null)
-    }
+    if (c) { setRestored(true); openLedger(c); return }
+    // Not in the list that is loaded. The list holds one tab at a time (cash
+    // or wholesale), so a wholesale customer opened while the cash tab is
+    // showing was treated as missing and the whole list appeared instead of
+    // their card. Look the customer up directly before giving up.
+    setRestored(true)
+    supabase.from('customers').select('*').eq('id', openLedgerId).maybeSingle().then(({ data }) => {
+      if (data) { openLedger(data as Customer); return }
+      // Truly gone (hidden or deleted): back to the list and forget the key,
+      // otherwise 'restoring' would strand.
+      setView('list'); onLedgerChange?.(null)
+    })
   }, [openLedgerId, customers, restored])
 
   const load = async (opts: { force?: boolean } = {}) => {
