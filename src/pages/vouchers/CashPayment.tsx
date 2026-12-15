@@ -420,8 +420,13 @@ export default function CashPayment({ onNav }: Props) {
       onNav('vouchers')
 
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Something went wrong'
-      showToast(msg, 'error')
+      // The database's refusals arrive as plain objects with a message, not as
+      // Error instances. Testing only `instanceof Error` threw the reason away
+      // and showed "Something went wrong" for every refused supplier payment.
+      const raw = err instanceof Error ? err.message
+        : (err && typeof err === 'object' && typeof (err as { message?: unknown }).message === 'string')
+          ? (err as { message: string }).message : ''
+      showToast(raw.trim() || 'The payment was not posted, and the system gave no reason. Nothing was saved. Please try again.', 'error')
     }
   }
 
