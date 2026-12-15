@@ -155,7 +155,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
     requestId: crypto.randomUUID(), date: today(), dueDate: '', ref: '',
     customer: '', wa: '', paymentTerms: 'NET30', notes: '', salesperson: '',
     poRef: '',                // Customer's PO number (B2B)
-    deliveryAddress: '',      // If blank, use customer registered address
+    deliveryAddress: '',      // Cargo / delivery details for the dispatcher (bus, destination, drop point)
+    deliveryPhone: '',        // Who to call about the delivery; starts as the customer's number
     // ── Optional advance payment captured at issue time ────────────────
     // For wholesale customers who pay (fully or partially) in cash at the
     // moment of invoicing — they still get a proper Sales Invoice (their
@@ -195,7 +196,10 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   const resumeDraft = async () => {
     if (!availableDraft) return
     // Apply each slice back into its respective state
-    setForm({ ...availableDraft.form, requestId: availableDraft.form.requestId || crypto.randomUUID() })
+    // A draft saved before the delivery phone existed has no such field; give
+    // it the customer's number so the form never holds an undefined value.
+    setForm({ ...availableDraft.form, requestId: availableDraft.form.requestId || crypto.randomUUID(),
+      deliveryPhone: availableDraft.form.deliveryPhone ?? availableDraft.selectedCust?.whatsapp ?? '' })
     setLines(availableDraft.lines)
     setSelectedCust(availableDraft.selectedCust)
     setLocationCode(availableDraft.locationCode)
@@ -290,6 +294,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
       !!selectedCust ||
       form.customer.trim().length > 0 ||
       form.notes.trim().length > 0 ||
+      form.deliveryAddress.trim().length > 0 ||
       lines.some(l => l.productId || l.qty !== 1 || l.price > 0)
     if (!hasAnything) return
     saveDraft({ form, lines, selectedCust, locationCode, salespersonId })
@@ -423,6 +428,10 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
 
   const selectCust = (c: DBCustomer) => {
     setSelectedCust(c)
+    // The delivery contact starts as the customer's own number. It is replaced
+    // when the customer changes, and stays editable for when someone else
+    // collects the cargo.
+    set('deliveryPhone', c.whatsapp || '')
     setCustomerSkipped(false)
     // Customer-locked salesperson: when the customer has an assigned
     // salesperson, it is hardcoded here AND enforced by a DB trigger — the
@@ -664,6 +673,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         request_id: form.requestId, ref: form.ref, date: form.date, due_date: form.dueDate || null,
         payment_terms: form.paymentTerms || null, notes: form.notes || null,
         po_reference: form.poRef.trim() || null, delivery_address: form.deliveryAddress.trim() || null,
+        // Sent only with cargo details: on its own it is just the customer's number again.
+        delivery_phone: form.deliveryAddress.trim() ? (form.deliveryPhone.trim() || null) : null,
         customer_id: customerId, salesperson_id: salespersonIdFinal, location_code: locationCode || null,
         posted_by: getPostedBy(), vat_enabled: vatEnabled, vat_rate: vatRate, subtotal,
         hold_for_approval: !!form.holdForApproval,
@@ -697,6 +708,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
       const invoiceData = {
         ref: finalRef, posting_date: form.date, due_date: form.dueDate,
         payment_terms: form.paymentTerms, notes: form.notes,
+        delivery_address: form.deliveryAddress.trim(),
+        delivery_phone: form.deliveryAddress.trim() ? form.deliveryPhone.trim() : '',
         total_amount: subtotal, vat_amount: vat, subtotal: netRevenue,
         // Two separate fields, matching the DB row (posted_by vs
         // salesperson_id). This used to overwrite posted_by with the
@@ -1219,6 +1232,30 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         </button>
       </div>
 
+      {/* ── DELIVERY DETAILS (optional) ────────────────────────────────────
+          For the dispatcher: where the cargo goes and who to call. Used to be
+          one "Delivery Address" box hidden under More options, with no phone,
+          and it was never printed. Both print in small type on the invoice
+          and show on the Dispatch page. Leaving it blank changes nothing. */}
+      <div className="card" style={{ marginBottom: 14 }}>
+        <StepHeader title="Delivery Details" helper="Optional. For the dispatcher: printed in small type on the invoice." />
+        <div className="si-fields si-delivery-fields">
+          <div>
+            <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Cargo / delivery details</div>
+            <textarea className="form-input" rows={2} maxLength={300} style={{ resize: 'none', fontSize: 13 }}
+              placeholder="e.g. Abood bus to Mbeya, drop at Mwanjelwa office"
+              value={form.deliveryAddress} onChange={e => set('deliveryAddress', e.target.value)} />
+          </div>
+          <div>
+            <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Receiver phone</div>
+            <input className="form-input" type="tel" inputMode="tel" maxLength={40} style={{ fontFamily: 'var(--mono)', fontSize: 13 }}
+              placeholder="Who the dispatcher should call"
+              value={form.deliveryPhone} onChange={e => set('deliveryPhone', e.target.value)} />
+            <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 4 }}>Starts as the customer's number. Change it if someone else collects.</div>
+          </div>
+        </div>
+      </div>
+
         </div>{/* /left build pane */}
         <div style={{ minWidth: 0 }} onFocusCapture={markCustomerSkipped} onClickCapture={markCustomerSkipped}>
 
@@ -1259,7 +1296,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
           </div>
         )}
 
-        {/* More options — due date, salesperson, PO, delivery, notes */}
+        {/* More options — due date, salesperson, PO, payment notes. Delivery has its own card. */}
         <button
           type="button"
           className="si-more-options"
@@ -1267,7 +1304,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
           aria-expanded={showMore}>
           <span style={{ fontSize: 15, lineHeight: 1, width: 12, textAlign: 'center' }}>{showMore ? '−' : '+'}</span>
           {showMore ? 'Hide options' : 'More options'}
-          <span style={{ fontSize: 10, color: 'var(--text3)', fontWeight: 400 }}>due date · salesperson · PO · delivery · notes</span>
+          <span style={{ fontSize: 10, color: 'var(--text3)', fontWeight: 400 }}>due date · salesperson · PO · payment notes</span>
         </button>
 
         {showMore && (
@@ -1293,18 +1330,10 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                 style={{ fontFamily: 'var(--mono)' }} />
             </div>
 
-            <div style={{ marginBottom: 10 }}>
-              <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
-                <span>Delivery Address <span style={{ textTransform: 'none', letterSpacing: 0, color: 'var(--text3)' }}>(leave blank to use customer registered address)</span></span>
-              </div>
-              <input className="form-input" placeholder="e.g. Deliver to site office, Plot 45, Masaki"
-                value={form.deliveryAddress} onChange={e => set('deliveryAddress', e.target.value)} />
-            </div>
-
             <div>
               <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>Notes / Payment Instructions</div>
               <textarea className="form-input" rows={2} style={{ resize: 'none', fontSize: 12 }}
-                placeholder="Bank details, delivery instructions, payment reference…"
+                placeholder="Bank details, payment reference…"
                 value={form.notes} onChange={e => set('notes', e.target.value)} />
             </div>
           </div>

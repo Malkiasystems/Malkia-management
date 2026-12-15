@@ -51,6 +51,8 @@ const DEFAULT: InvoiceSettings = {
 interface Voucher {
   ref: string; posting_date: string; due_date?: string
   payment_terms?: string; notes?: string
+  // For the dispatcher. Printed in small type, only when cargo details were entered.
+  delivery_address?: string | null; delivery_phone?: string | null
   total_amount: number; subtotal: number
   posted_by?: string; salesperson?: string
   // Short house code (JG, MU.K) computed by salespersonCode.ts at the call
@@ -371,6 +373,17 @@ export function MalkiaInvoice({ voucher, settings }: { voucher: Voucher; setting
         <div style={{ margin: '20px 40px 0', padding: '12px 16px', background: '#f9f9f9', borderLeft: `3px solid ${p}`, borderRadius: '0 6px 6px 0' }}>
           <div style={{ fontSize: 9, fontFamily: mono, color: '#aaa', textTransform: 'uppercase', letterSpacing: 1.5, marginBottom: 5, fontWeight: 600 }}>{s.label_notes}</div>
           <div style={{ fontSize: 11, color: '#555', lineHeight: 1.6 }}>{voucher.notes}</div>
+        </div>
+      )}
+
+      {/* ── DELIVERY (fine print, for the dispatcher) ───────────────────────── */}
+      {voucher.delivery_address && voucher.delivery_address.trim() && (
+        <div style={{ margin: '18px 40px 0', paddingTop: 8, borderTop: '1px dashed #e2e2e2', fontSize: 9.5, color: '#777', lineHeight: 1.55 }}>
+          <span style={{ fontFamily: mono, fontSize: 8.5, color: '#aaa', textTransform: 'uppercase', letterSpacing: 1.5, fontWeight: 600, marginRight: 8 }}>Delivery</span>
+          <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{voucher.delivery_address.trim()}</span>
+          {voucher.delivery_phone && voucher.delivery_phone.trim() && (
+            <span style={{ whiteSpace: 'nowrap' }}> · Receiver: <span style={{ fontFamily: mono, color: '#555' }}>{voucher.delivery_phone.trim()}</span></span>
+          )}
         </div>
       )}
 

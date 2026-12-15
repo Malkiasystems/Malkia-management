@@ -25,7 +25,7 @@ interface Line { qty: number; name: string }
 interface Partial { rider_name: string | null; items_sent: string | null; dispatched_at: string | null; dispatched_by_name: string | null }
 interface Invoice {
   id: string; ref: string; posting_date: string | null; created_at: string | null
-  total_amount: number | null; delivery_address: string | null; posted_by: string | null
+  total_amount: number | null; delivery_address: string | null; delivery_phone?: string | null; posted_by: string | null
   customer_id: string | null
   customers?: { name: string | null; company: string | null; whatsapp: string | null } | null
   _lines?: Line[]; _partials?: Partial[]
@@ -192,7 +192,7 @@ export default function Dispatch({ onNav: _onNav }: Props) {
   const loadAwaiting = useCallback(async () => {
     setLoading(true)
     let q = supabase.from('vouchers')
-      .select('id, ref, posting_date, created_at, total_amount, delivery_address, posted_by, customer_id, customers(name, company, whatsapp)')
+      .select('id, ref, posting_date, created_at, total_amount, delivery_address, delivery_phone, posted_by, customer_id, customers(name, company, whatsapp)')
       .eq('type', 'sales_invoice').eq('status', 'posted')
       .order('created_at', { ascending: false }).limit(400)
     if (fromDate) q = q.gte('posting_date', fromDate)
@@ -477,6 +477,7 @@ export default function Dispatch({ onNav: _onNav }: Props) {
                     <div style={{ fontSize: 13, fontWeight: 600, marginTop: 2 }}>{party(inv)}</div>
                     {inv.customers?.whatsapp && <div style={{ fontSize: 12, color: 'var(--text3)' }}>{inv.customers.whatsapp}</div>}
                     {inv.delivery_address && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }}>📍 {inv.delivery_address}</div>}
+                    {inv.delivery_phone && inv.delivery_phone !== inv.customers?.whatsapp && <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }}>Receiver: <span style={{ fontFamily: 'var(--mono)' }}>{inv.delivery_phone}</span></div>}
                     <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 4 }}>Posted {fmt(inv.created_at || inv.posting_date)} · {tzs(inv.total_amount)} TZS</div>
                     {inv._partials && inv._partials.length > 0 && (
                       <div style={{ fontSize: 11, color: 'var(--yellow, #d97706)', marginTop: 4, fontWeight: 600 }}>
@@ -656,6 +657,7 @@ function buildDeliveryNote(inv: Invoice, address: string, rider: string): HTMLDi
     <div style="margin-bottom:12px">
       <div><b>Customer:</b> ${party(inv)}</div>
       ${inv.customers?.whatsapp ? `<div><b>Phone:</b> ${inv.customers.whatsapp}</div>` : ''}
+      ${inv.delivery_phone && inv.delivery_phone !== inv.customers?.whatsapp ? `<div><b>Receiver phone:</b> ${esc(inv.delivery_phone)}</div>` : ''}
       ${address ? `<div><b>Deliver to:</b> ${address}</div>` : ''}
       ${rider ? `<div><b>Rider:</b> ${rider}</div>` : ''}
     </div>
@@ -667,4 +669,9 @@ function buildDeliveryNote(inv: Invoice, address: string, rider: string): HTMLDi
     <div style="font-size:12px;margin-top:30px">Received in good condition:</div>
     <div style="font-size:12px;margin-top:16px">Name: ____________________   Signature: ____________________   Date: __________</div>`
   return el
+}
+
+// Text typed by staff goes into the printed note as text, never as markup.
+function esc(v: string): string {
+  return v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
 }
