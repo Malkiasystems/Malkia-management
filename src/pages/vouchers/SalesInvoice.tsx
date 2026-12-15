@@ -20,6 +20,7 @@ import { useSettings } from '../../lib/settingsLoader'
 import { printHtmlDocument } from '../../lib/printDocument'
 import './SalesInvoice.css'
 import { useIsMobile } from '../../lib/useIsMobile'
+import { creditDaysOf, invoiceDueDate } from '../../lib/dueDate'
 
 interface Props {
   onNav: (p: Page) => void
@@ -157,6 +158,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
     poRef: '',                // Customer's PO number (B2B)
     deliveryAddress: '',      // Cargo / delivery details for the dispatcher (bus, destination, drop point)
     deliveryPhone: '',        // Who to call about the delivery; starts as the customer's number
+    dueManual: '',            // '1' once someone types a due date by hand; then it is left alone
     // ── Optional advance payment captured at issue time ────────────────
     // For wholesale customers who pay (fully or partially) in cash at the
     // moment of invoicing — they still get a proper Sales Invoice (their
@@ -170,6 +172,18 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   })
   const dropRef = useRef<HTMLDivElement>(null)
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
+
+  // Due date = invoice date + the customer's credit days (see dueDate.ts).
+  // Recomputed whenever the customer, their credit days or the invoice date
+  // changes, including after a draft is restored, so a stale date cannot be
+  // posted. A date typed by hand under More options is respected until the
+  // customer changes.
+  useEffect(() => {
+    if (editVoucherId || !selectedCust || form.dueManual) return
+    const next = invoiceDueDate(form.date, creditDaysOf(selectedCust))
+    if (next !== form.dueDate) setForm(f => ({ ...f, dueDate: next }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCust?.id, selectedCust?.credit_days, selectedCust?.payment_terms, form.date, form.dueManual, form.dueDate, editVoucherId])
 
   // If a restored draft or an edited invoice already carries an advance amount,
   // reveal the payment-at-issue block so the value is never hidden from view.
@@ -199,7 +213,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
     // A draft saved before the delivery phone existed has no such field; give
     // it the customer's number so the form never holds an undefined value.
     setForm({ ...availableDraft.form, requestId: availableDraft.form.requestId || crypto.randomUUID(),
-      deliveryPhone: availableDraft.form.deliveryPhone ?? availableDraft.selectedCust?.whatsapp ?? '' })
+      deliveryPhone: availableDraft.form.deliveryPhone ?? availableDraft.selectedCust?.whatsapp ?? '',
+      dueManual: availableDraft.form.dueManual ?? '' })
     setLines(availableDraft.lines)
     setSelectedCust(availableDraft.selectedCust)
     setLocationCode(availableDraft.locationCode)
@@ -448,12 +463,10 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
     // Credit policy (24 Sep 2026): the tier's credit_days drives the due
     // date; derive from payment_terms as the fallback for anyone the policy
     // has not graded. Based on the invoice date, not today's clock.
-    const policyDays = c.credit_days || parseInt(String(c.payment_terms||'').replace(/D/g,'')) || 0
-    if (policyDays > 0) {
-      const base = form.date ? new Date(form.date + 'T00:00:00') : new Date()
-      const due = new Date(base); due.setDate(due.getDate() + policyDays)
-      set('dueDate', localIso(due))
-    }
+    // The due date itself is kept in step by the effect below (customer,
+    // invoice date). Picking a customer drops any hand-typed due date, which
+    // belonged to the previous customer.
+    set('dueManual', '')
     // Past-due check, warn never block ("former invoices collected
     // slowly"): post-policy invoices already past due for this customer.
     setPastDueWarn('')
@@ -508,6 +521,11 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => { setToast(msg); setToastType(type) }
 
   const post = async () => {
+    // A due date before the invoice date is always a mistake (a mistyped year,
+    // or a date left over from another day). Refuse it before anything posts.
+    if (form.dueDate && form.date && form.dueDate < form.date) {
+      showToast(`The due date (${form.dueDate}) is before the invoice date (${form.date}). Correct it under More options.`, 'error'); return
+    }
     // The customer's assignment overrides whatever the picker holds, no
     // matter how this form was reached (fresh, draft, future paths). The
     // enforce_sales_salesperson trigger is the backstop; this keeps any
@@ -1312,7 +1330,12 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
             <div className="si-fields si-extra-fields">
               <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px' }}>
                 <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>Due Date</div>
-                <input type="date" className="form-input" value={form.dueDate} onChange={e => set('dueDate', e.target.value)} />
+                <input type="date" className="form-input" value={form.dueDate} min={form.date || undefined}
+                  onChange={e => setForm(f => ({ ...f, dueDate: e.target.value, dueManual: e.target.value ? '1' : '' }))} />
+                <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 3 }}>
+                  {form.dueManual ? 'Set by hand. Clear it to go back to the customer\'s credit period.'
+                    : selectedCust ? (creditDaysOf(selectedCust) > 0 ? `Invoice date + ${creditDaysOf(selectedCust)} days, from the customer page.` : 'COD customer: no credit period.') : 'Follows the customer\'s credit period.'}
+                </div>
               </div>
               <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px' }}>
                 <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>Salesperson</div>
