@@ -421,3 +421,15 @@
     flex: 0 0 100%; box-sizing: border-box; margin-left: 0 !important; padding-left: 30px; flex-wrap: wrap;
   }
 }
+
+/* A window open on a phone: take the bottom bar away.
+   About twenty windows across the app are drawn as a full-screen layer with a
+   stacking order below the bottom bar (900), so the bar sat on top of them and
+   could cover their Save or Update button (found on Edit Bundle, 15 Dec 2026).
+   They are styled inline and share no class, so they are matched by what they
+   are: an element fixed to all four edges of the screen. While one is open the
+   bar is hidden, which also stops someone tapping Home or Sell underneath a
+   half-filled form. It comes back the moment the window closes. */
+@media screen and (max-width: 768px) {
+  body:has([style*="position: fixed"][style*="inset: 0"]) .mobile-tabbar { display: none !important; }
+}
