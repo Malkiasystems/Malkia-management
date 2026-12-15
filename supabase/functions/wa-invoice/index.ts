@@ -13,6 +13,10 @@
 // (2) long invoices flow onto further pages instead of stopping at 12 lines
 // ("...and N more lines") or crowding the footer. A one-page invoice looks
 // the same as before apart from the status line.
+// v3 (15 Dec 2026): the caption now reads word for word like the approved
+// template (malkia_invoice_pdf_sw3): "Ilipwe kabla ya", not "ifikapo". The
+// caption is what the MalkiaOS inbox shows and what goes out if a message is
+// ever sent without the template, so the two must not differ.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "jsr:@supabase/supabase-js@2"
 import { PDFDocument, StandardFonts, rgb } from "npm:pdf-lib@1.17.1"
@@ -465,7 +469,7 @@ Deno.serve(async (req) => {
   const totalFmt = Number(v.total_amount || 0).toLocaleString("en-US")
   const dueFmt = v.due_date ? fmtDate(v.due_date) : ""
   const dispName = String(cust?.company || cust?.name || "Mteja")
-  const caption = `Ankara yako ${v.ref} · Jumla TZS ${totalFmt}${dueFmt ? ` · Ilipwe ifikapo ${dueFmt}` : ""}. Hifadhi hati hii kwa kumbukumbu zako.`
+  const caption = `Invoice yako ${v.ref} · Jumla TZS ${totalFmt}${dueFmt ? ` · Ilipwe kabla ya ${dueFmt}` : ""}. Hifadhi invoice hii kwa kumbukumbu zako. Asante kwa kuwa mshirika wa Malkia.`
   const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/wa-send`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-internal-key": internalKey },
