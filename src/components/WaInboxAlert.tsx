@@ -40,7 +40,7 @@ const CHAT_ICON = 'M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.
 export default function WaInboxAlert({ current, onNav, compact = false }: { current: Page; onNav: (p: Page) => void; compact?: boolean }) {
   const { can, isSuperAdmin } = useAuth()
   // No permission: no polling, no alert. The server enforces the same rule.
-  if (!(isSuperAdmin() || can('crm.inbox'))) return null
+  if (!(isSuperAdmin() || can('crm.inbox') || can('crm.inbox.retail'))) return null
   return <WaInboxAlertInner current={current} onNav={onNav} compact={compact} />
 }
 

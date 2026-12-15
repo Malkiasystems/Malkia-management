@@ -404,12 +404,15 @@ export const PAGE_PERMISSIONS: Record<string, string[]> = {
   'journal-entry': ['accounting.create'],
   'crm': ['crm.view'],
   'crm-hub': ['crm.view'],
-  'crm-inbox': ['crm.inbox'],
+  // crm.inbox.retail: the same inbox limited to retail customers and unknown
+  // numbers (15 Dec 2026). The database applies the limit (wa_phone_in_scope);
+  // templates and broadcasts below stay with the full permission.
+  'crm-inbox': ['crm.inbox', 'crm.inbox.retail'],
   // WhatsApp Command Centre: every customer conversation, plus the ability to
   // reply as Malkia. It was unmapped (= open to any login by URL). Gated on the
   // existing "WhatsApp Inbox" permission; the server enforces the same rule in
   // wa_inbox_assert() (migration 060). Super admins pass via the 40+ bypass.
-  'whatsapp-centre': ['crm.inbox'],
+  'whatsapp-centre': ['crm.inbox', 'crm.inbox.retail'],
   'wa-templates': ['crm.inbox'],
   'wa-broadcast': ['crm.inbox'],
   // Circle Messages took the place of the Konnect placeholder; it keeps that permission.

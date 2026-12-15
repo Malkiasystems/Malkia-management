@@ -37,6 +37,8 @@ interface Msg {
   id: string; direction: 'in' | 'out'; purpose: string; body: string | null
   status: string; error: string | null; created_at: string
   media_type?: string | null; media_path?: string | null; media_status?: string | null
+  /** Who typed this reply in MalkiaOS. Internal only; the customer never sees it. */
+  sent_by_name?: string | null
 }
 
 /* ── theme: the user picks light or dark; remembered on this browser ── */
@@ -296,6 +298,9 @@ export default function WhatsAppInbox() {
   // Kind of chat: staff, wholesale, retail, or a number we do not know yet. The server decides
   // each chat's kind and only returns staff chats to someone with the staff-chat permission.
   const [kf, setKf] = useState<KindFilter>('all')
+  // True for the "retail customers only" permission. The database already hides
+  // every other chat from this user; this only removes the tabs that would be empty.
+  const [retailOnly, setRetailOnly] = useState(false)
   const [kinds, setKinds] = useState<Record<string, ChatKind>>({})
   const [staffOk, setStaffOk] = useState(false)
   const kfRef = useRef<KindFilter>('all'); kfRef.current = kf
@@ -420,6 +425,7 @@ export default function WhatsAppInbox() {
       setKinds(m)
     })
     supabase.rpc('wa_staff_chats_allowed').then(({ data }: any) => setStaffOk(data === true))
+    supabase.rpc('wa_inbox_retail_only').then(({ data }: any) => setRetailOnly(data === true))
     // Circle mothers. If the database does not have this yet (migration 096), the tab stays hidden.
     supabase.rpc('wa_circle_phones').then(({ data, error }: any) => {
       if (error) return
@@ -547,6 +553,13 @@ export default function WhatsAppInbox() {
     }
   }
 
+  // Put the sender's name on the reply just sent, for internal follow-up. The
+  // database takes the name from the login. A failure here must never make a
+  // delivered message look unsent, so it is swallowed.
+  const signReply = async (phone: string, twilioSid: string | null) => {
+    try { await supabase.rpc('wa_inbox_sign_reply', { p_phone: phone, p_twilio_sid: twilioSid }) } catch { /* the message still went */ }
+  }
+
   const send = async (retry?: Msg) => {
     if (!sel || !canType || sending.current) return
     const phone = sel.phone
@@ -584,8 +597,10 @@ export default function WhatsAppInbox() {
       let warning: string | null = null
       if (file) {
         warning = await sendWhatsAppAttachment({ phone, body, purpose: retryInfo?.purpose ?? purpose, file, onProgress })
+        void signReply(phone, null)
       } else {
-        await sendWhatsApp({ phone, body, purpose })
+        const sent = await sendWhatsApp({ phone, body, purpose })
+        void signReply(phone, sent?.twilio_sid || null)
       }
       if (retry) setRetriedIds(ids => new Set(ids).add(retry.id))
       if (selRef.current?.phone === phone) {
@@ -813,7 +828,7 @@ export default function WhatsAppInbox() {
                 <button onClick={() => setView('all')} style={tab(view === 'all')}>All chats</button>
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                {(['all', 'retail', 'wholesale', ...(circleReady ? ['circle'] : []), ...(staffOk ? ['staff'] : []), 'new'] as KindFilter[]).map(k => (
+                {((retailOnly ? ['all', 'retail', 'new'] : ['all', 'retail', 'wholesale', ...(circleReady ? ['circle'] : []), ...(staffOk ? ['staff'] : []), 'new']) as KindFilter[]).map(k => (
                   <button key={k} onClick={() => setKf(k)}
                     title={k === 'staff' ? 'Chats with staff numbers. Only people with the staff-chat permission see these.' : k === 'circle' ? 'Mothers who have a Malkia Circle account. A mother who is also a customer shows here and under Retail or Wholesale.' : undefined}
                     style={{ padding: '4px 11px', borderRadius: 20, fontSize: 11.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
@@ -1005,6 +1020,7 @@ export default function WhatsAppInbox() {
                         <div style={{ fontSize: 10.5, opacity: .72, marginTop: 3, display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: out ? 'flex-end' : 'flex-start' }}>
                           <span title={stamp(m.created_at)}>{hhmm(m.created_at)}</span>
                           {out && <span>{m.purpose}{isTpl ? ' · template' : ''}</span>}
+                          {out && m.sent_by_name && <span title="Sent from MalkiaOS by this person. The customer does not see this." style={{ fontWeight: 800 }}>by {m.sent_by_name}</span>}
                           {tick(m)}
                           {canResend && (
                             <button type="button" disabled={!canType || busy} onClick={() => void send(m)}

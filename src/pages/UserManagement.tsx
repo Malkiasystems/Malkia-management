@@ -158,6 +158,7 @@ const PERMISSION_GROUPS: { module: string; label: string; icon: string; color: s
       { key: 'crm.edit', label: 'Edit Records' },
       { key: 'crm.delete', label: 'Delete Records' },
       { key: 'crm.inbox', label: 'WhatsApp Inbox' },
+      { key: 'crm.inbox.retail', label: 'WhatsApp Inbox: retail customers only (no wholesale, staff or Circle chats)' },
       { key: 'crm.inbox.staff', label: 'WhatsApp Inbox: staff chats and salary slip messages' },
       { key: 'crm.konnect', label: 'Circle Messages (alerts, weekly lessons)' },
       { key: 'crm.circle.review', label: 'Circle Messages: mark a lesson as reviewed by a midwife' },
