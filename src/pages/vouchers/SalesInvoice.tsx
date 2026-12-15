@@ -1334,7 +1334,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                   onChange={e => setForm(f => ({ ...f, dueDate: e.target.value, dueManual: e.target.value ? '1' : '' }))} />
                 <div style={{ fontSize: 10, color: 'var(--text3)', marginTop: 3 }}>
                   {form.dueManual ? 'Set by hand. Clear it to go back to the customer\'s credit period.'
-                    : selectedCust ? (creditDaysOf(selectedCust) > 0 ? `Invoice date + ${creditDaysOf(selectedCust)} days, from the customer page.` : 'COD customer: no credit period.') : 'Follows the customer\'s credit period.'}
+                    : selectedCust ? (creditDaysOf(selectedCust) > 0 ? `Invoice date + ${creditDaysOf(selectedCust)} days, from the customer page.` : 'COD customer: due on the invoice date.') : 'Follows the customer\'s credit period.'}
                 </div>
               </div>
               <div style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 8, padding: '8px 10px' }}>
