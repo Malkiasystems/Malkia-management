@@ -192,7 +192,7 @@ export default function Dispatch({ onNav: _onNav }: Props) {
   const loadAwaiting = useCallback(async () => {
     setLoading(true)
     let q = supabase.from('vouchers')
-      .select('id, ref, posting_date, created_at, total_amount, delivery_address, delivery_phone, posted_by, customer_id, customers(name, company, whatsapp)')
+      .select('id, ref, posting_date, created_at, total_amount, delivery_fee, delivery_address, delivery_phone, posted_by, customer_id, customers(name, company, whatsapp)')
       .eq('type', 'sales_invoice').eq('status', 'posted')
       .order('created_at', { ascending: false }).limit(400)
     if (fromDate) q = q.gte('posting_date', fromDate)
@@ -226,6 +226,9 @@ export default function Dispatch({ onNav: _onNav }: Props) {
         arr.push({ qty: l.qty, name: l.products?.name || 'Item' }); byV.set(l.voucher_id, arr)
       })
       rows = rows.map(r => ({ ...r, _lines: byV.get(r.id) || [] }))
+      // An invoice that only charges a service (e.g. a delivery fee billed on its
+      // own) has no goods on it, so there is nothing to dispatch.
+      rows = rows.filter(r => (r._lines || []).length > 0 || !(Number((r as any).delivery_fee) > 0))
     }
     setAwaiting(rows); setLoading(false)
   }, [fromDate])

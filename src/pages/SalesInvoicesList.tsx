@@ -1,4 +1,5 @@
 import { useIsMobile } from '../lib/useIsMobile'
+import { SERVICE_LINES_SELECT, addServiceLines } from '../lib/serviceLines'
 import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
 import MobileDisclosure from '../components/MobileDisclosure'
 // ─── Sales Invoices List ──────────────────────────────────────────────────
@@ -93,10 +94,13 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
       .select(`
         *,
         customers (id, name, company, contact_person, whatsapp, address, tin_number, phone, balance, credit_limit, credit_days, payment_terms, customer_number),
-        voucher_lines (id, product_id, qty, unit_price, unit_cost, total, products (id, sku, name, category))
+        voucher_lines (id, product_id, qty, unit_price, unit_cost, total, products (id, sku, name, category)),
+        ${SERVICE_LINES_SELECT}
       `)
       .eq('id', voucherId)
       .single()
+
+    addServiceLines(voucher)   // services (e.g. Delivery) print after the products
 
     // Resolve salesperson_id to a display name for the printout. The vouchers
     // row stores an hrm_employees id (useSalespeople loads the picker from

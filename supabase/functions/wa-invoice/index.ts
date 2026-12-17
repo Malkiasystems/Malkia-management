@@ -337,7 +337,11 @@ async function renderInvoicePdf(v: any, cust: any, fonts: Record<string, Uint8Ar
   }
   drawTableHead(yTop)
   yTop += 27
-  const lns: any[] = (v.voucher_lines || [])
+  // Services (e.g. Delivery) are stored apart from product lines; they print after them.
+  const svcLns: any[] = [...(v.voucher_service_lines || [])]
+    .sort((x: any, y: any) => (x.line_number || 0) - (y.line_number || 0))
+    .map((l: any) => ({ qty: l.qty, unit_price: l.unit_price, subtotal: l.total, total: l.total, discount_pct: 0, description: l.description, products: null }))
+  const lns: any[] = [...(v.voucher_lines || []), ...svcLns]
   lns.forEach((l: any, i: number) => {
     const hasSku = !!l.products?.sku
     const rH = hasSku ? 41 : 32
@@ -449,7 +453,7 @@ Deno.serve(async (req) => {
   if (!ref) return json({ error: "ref required" }, 400)
 
   const { data: v, error: vErr } = await sb.from("vouchers")
-    .select("ref, type, posting_date, payment_method, total_amount, due_date, payment_terms, notes, salesperson_id, posted_by, customers(name, company, contact_person, address, tin_number, balance, whatsapp, pregnancy_stage, crown_points), voucher_lines(qty, unit_price, subtotal, total, discount_pct, description, products(name, sku, category))")
+    .select("ref, type, posting_date, payment_method, total_amount, due_date, payment_terms, notes, salesperson_id, posted_by, customers(name, company, contact_person, address, tin_number, balance, whatsapp, pregnancy_stage, crown_points), voucher_lines(qty, unit_price, subtotal, total, discount_pct, description, products(name, sku, category)), voucher_service_lines(line_number, qty, unit_price, total, description)")
     .eq("ref", ref).maybeSingle()
   if (vErr) return json({ error: `db: ${vErr.message}` }, 500)
   if (!v) return json({ error: `voucher ${ref} not found` }, 404)

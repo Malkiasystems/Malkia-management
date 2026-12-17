@@ -1,4 +1,5 @@
 import { useIsMobile } from '../lib/useIsMobile'
+import { addServiceLines } from '../lib/serviceLines'
 import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
 import MobileDisclosure from '../components/MobileDisclosure'
 // ════════════════════════════════════════════════════════════════════════════
@@ -244,10 +245,11 @@ export default function PostedVouchers({ onNav: _onNav }: Props) {
     setDetailLoading(true); setDetail({ id })
     const { data: v, error } = await supabase
       .from('vouchers')
-      .select('*, customers(id, name, company, contact_person, whatsapp, address), voucher_lines(id, product_id, qty, unit_price, total, products(name, sku))')
+      .select('*, customers(id, name, company, contact_person, whatsapp, address), voucher_lines(id, product_id, qty, unit_price, total, products(name, sku)), voucher_service_lines(id, line_number, qty, unit_price, total, description)')
       .eq('id', id)
       .single()
     if (error || !v) { setDetailLoading(false); setDetail(null); flash('Could not load voucher', 'err'); return }
+    addServiceLines(v)
     const { data: led } = await supabase
       .from('customer_ledger_entries')
       .select('remaining_amount, is_open')
@@ -459,7 +461,7 @@ export default function PostedVouchers({ onNav: _onNav }: Props) {
                       <tbody>
                         {detail.voucher_lines.map((l: any) => (
                           <tr key={l.id} style={{ borderTop: '1px solid var(--border)' }}>
-                            <td style={{ padding: 8 }}>{l.products?.name || l.product_id}</td>
+                            <td style={{ padding: 8 }}>{l.products?.name || l.description || l.product_id}</td>
                             <td style={{ padding: 8, textAlign: 'right' }}>{l.qty}</td>
                             <td style={{ padding: 8, textAlign: 'right', fontFamily: 'var(--mono)' }}>{tzs(l.unit_price)}</td>
                             <td style={{ padding: 8, textAlign: 'right', fontFamily: 'var(--mono)' }}>{tzs(l.total)}</td>
@@ -513,7 +515,7 @@ function buildPrintable(v: any): HTMLDivElement {
   const el = baseEl(760)
   const lines = Array.isArray(v.voucher_lines) ? v.voucher_lines : []
   const lineRows = lines.map((l: any) =>
-    `<tr><td style="padding:6px;border-top:1px solid #eee">${l.products?.name || ''}</td>
+    `<tr><td style="padding:6px;border-top:1px solid #eee">${l.products?.name || l.description || ''}</td>
       <td style="padding:6px;text-align:right;border-top:1px solid #eee">${l.qty}</td>
       <td style="padding:6px;text-align:right;border-top:1px solid #eee">${tzs(l.unit_price)}</td>
       <td style="padding:6px;text-align:right;border-top:1px solid #eee">${tzs(l.total)}</td></tr>`).join('')

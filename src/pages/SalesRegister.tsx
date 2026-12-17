@@ -1,4 +1,5 @@
 import { useIsMobile } from '../lib/useIsMobile'
+import { salesOnly } from '../lib/serviceLines'
 import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
 import MobileDisclosure from '../components/MobileDisclosure'
 import { useState, useEffect, useMemo, useCallback } from 'react'
@@ -340,7 +341,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
     for (let pageStart = 0; ; pageStart += PAGE) {
       const { data, error } = await supabase
         .from('vouchers')
-        .select(`id, ref, created_at, posted_at, description, total_amount, subtotal, payment_method, posting_date, status, type, customer_id, posted_by, salesperson_id,
+        .select(`id, ref, created_at, posted_at, description, total_amount, delivery_fee, subtotal, payment_method, posting_date, status, type, customer_id, posted_by, salesperson_id,
           customers(id, name, whatsapp, segment, crown_points, customer_type, code),
           voucher_lines(id, product_id, qty, unit_price, unit_cost, total, products(id, name, sku, category, units_per_carton))`)
         .in('type', ['cash_sale', 'sales_invoice'])
@@ -355,7 +356,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
         setSales([]); setLoading(false)
         return
       }
-      all.push(...((data as any) || []))
+      all.push(...salesOnly<any>((data as any) || []))
       if (!data || data.length < PAGE) break
     }
     setSales(all)
@@ -472,7 +473,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
     for (let pageStart = 0; ; pageStart += PAGE) {
       const { data, error } = await supabase
       .from('vouchers')
-      .select(`id, ref, created_at, posted_at, total_amount, posting_date, status, type, customer_id, posted_by, salesperson_id, customers(id, name, customer_type),
+      .select(`id, ref, created_at, posted_at, total_amount, delivery_fee, posting_date, status, type, customer_id, posted_by, salesperson_id, customers(id, name, customer_type),
         voucher_lines(id, product_id, qty, unit_price, unit_cost, total, products(id, name, sku, category))`)
       .in('type', ['cash_sale', 'sales_invoice'])
       .eq('status', 'posted')
@@ -481,7 +482,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
       .order('id', { ascending: false })
       .range(pageStart, pageStart + PAGE - 1)
       if (error) { console.warn('[register] compare load failed:', error.message); break }
-      all.push(...((data as any) || []))
+      all.push(...salesOnly<any>((data as any) || []))
       if (!data || data.length < PAGE) break
     }
     setCompareSales(all)
@@ -610,13 +611,14 @@ export default function SalesRegister({ onEdit }: Props = {}) {
       } else {
         let q = supabase
           .from('vouchers')
-          .select('total_amount, salesperson_id, voucher_lines(qty)')
+          .select('type, delivery_fee, total_amount, salesperson_id, voucher_lines(qty)')
           .in('type', chTypes)
           .eq('status', 'posted')
           .gte('posting_date', t.start_date)
           .lte('posting_date', t.end_date)
         if (t.salesperson_id) q = q.eq('salesperson_id', t.salesperson_id)
-        const { data } = await q
+        const { data: rawData } = await q
+        const data = salesOnly(rawData as any[])
         const current = t.metric === 'revenue'
           ? (data || []).reduce((s: number, v: any) => s + (v.total_amount || 0), 0)
           : (data || []).reduce((s: number, v: any) => s + (v.voucher_lines || []).reduce((a: number, l: any) => a + (l.qty || 0), 0), 0)
@@ -1004,7 +1006,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
         for (let pageStart = 0; ; pageStart += PAGE) {
           const { data, error } = await supabase
             .from('vouchers')
-            .select(`id, ref, created_at, posted_at, description, total_amount, subtotal, payment_method, posting_date, status, type, customer_id, posted_by, salesperson_id,
+            .select(`id, ref, created_at, posted_at, description, total_amount, delivery_fee, subtotal, payment_method, posting_date, status, type, customer_id, posted_by, salesperson_id,
               customers(id, name, whatsapp, segment, crown_points, customer_type, code),
               voucher_lines(id, product_id, qty, unit_price, unit_cost, total, products(id, name, sku, category, units_per_carton))`)
             .in('type', ['cash_sale', 'sales_invoice'])
@@ -1014,7 +1016,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
             .order('id', { ascending: false })
             .range(pageStart, pageStart + PAGE - 1)
           if (error) { setMonthlyError('Could not load monthly sales: ' + error.message); setMonthlyLoading(false); return }
-          all.push(...((data as any) || []))
+          all.push(...salesOnly<any>((data as any) || []))
           if (!data || data.length < PAGE) break
         }
         setMonthlySales(all)

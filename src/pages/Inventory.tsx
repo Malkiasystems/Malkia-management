@@ -1,4 +1,5 @@
 import { useIsMobile } from '../lib/useIsMobile'
+import ServiceItems from './inventory/ServiceItems'
 import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
 import MobileDisclosure from '../components/MobileDisclosure'
 import { useState, useEffect } from 'react'
@@ -144,6 +145,8 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
 
   // Views: list | ledger | edit
   const [view, setView] = useState<'list'|'ledger'|'edit'>('list')
+  // Products are stock. Services (e.g. Delivery) are charged on invoices but are not stock.
+  const [listTab, setListTab] = useState<'products'|'services'>('products')
   const [selectedProduct, setSelectedProduct] = useState<DBProduct | null>(null)
   const [ledgerEntries, setLedgerEntries] = useState<ItemLedgerEntry[]>([])
   const [loadingLedger, setLoadingLedger] = useState(false)
@@ -799,6 +802,14 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
         </div>
       </div>
 
+      <div role="tablist" aria-label="Inventory sections" style={{ display: 'flex', gap: 6, marginBottom: 14 }}>
+        {([['products', 'Products'], ['services', 'Services']] as const).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={listTab === k} onClick={() => setListTab(k)}
+            className={`btn btn-sm ${listTab === k ? 'btn-primary' : 'btn-ghost'}`}>{label}</button>
+        ))}
+      </div>
+
+      {listTab === 'services' ? <ServiceItems onToast={showToast} /> : <>
       {!isMobile && overview}
 
       {/* Filters */}
@@ -949,6 +960,7 @@ export default function Inventory({ onNav }: { onNav?: (p: Page) => void }) {
           </div>
         )}
       </div>
+      </>}
       {toast && <Toast message={toast} type={toastType} onClose={() => setToast('')} />}
     </div>
   )

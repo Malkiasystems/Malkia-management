@@ -8,6 +8,7 @@
 // ============================================================================
 
 import { useState, useEffect, useCallback } from 'react'
+import { salesOnly } from './serviceLines'
 import { clampFrom } from './ledgerCutover'
 import { localIso } from './utils'
 import { supabase } from './supabase'
@@ -83,7 +84,7 @@ async function loadOperations(b: ReturnType<typeof monthBounds>): Promise<Operat
   const fetchFrom = sparkFrom < b.monthStart ? sparkFrom : b.monthStart
   const [salesRes, prodRes, empRes, leaveRes, retailCountRes, retailNewRes, b2bRes, apprRes, recentRes, teamRes] = await Promise.all([
     // (teamRes is the last entry: the whole-company attendance count.)
-    supabase.from('vouchers').select('type, total_amount, posting_date, status')
+    supabase.from('vouchers').select('type, total_amount, delivery_fee, posting_date, status')
       .in('type', ['cash_sale', 'sales_invoice']).eq('status', 'posted').gte('posting_date', fetchFrom),
     supabase.from('products').select('id, name, qty_on_hand, reorder_point, category, is_active').eq('is_active', true),
     // This used to select 'id, is_active, on_leave'. There is no on_leave column
@@ -118,7 +119,8 @@ async function loadOperations(b: ReturnType<typeof monthBounds>): Promise<Operat
   // Sales. salesRows may reach back before the month (see fetchFrom above),
   // so every MONTH figure filters to monthStart; only the sparkline and the
   // today figure read the full window.
-  const salesRows = (salesRes.data || []) as any[]
+  // Delivery charged on an invoice is money passed on, not a sale.
+  const salesRows = salesOnly((salesRes.data || []) as any[])
   const monthRows = salesRows.filter(v => (v.posting_date || '') >= b.monthStart)
   const cash = monthRows.filter(v => v.type === 'cash_sale').reduce((s, v) => s + (v.total_amount || 0), 0)
   const credit = monthRows.filter(v => v.type === 'sales_invoice').reduce((s, v) => s + (v.total_amount || 0), 0)

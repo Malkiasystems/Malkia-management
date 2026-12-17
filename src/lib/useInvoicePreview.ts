@@ -15,6 +15,7 @@
 // ───────────────────────────────────────────────────────────────────────────
 
 import { useState, useEffect, useCallback } from 'react'
+import { SERVICE_LINES_SELECT, addServiceLines } from './serviceLines'
 import { localIso } from './utils'
 import { supabase } from './supabase'
 import { salespersonCodeFor } from './salespersonCode'
@@ -68,7 +69,8 @@ export function useInvoicePreview() {
       .select(`
         *,
         customers (id, name, company, contact_person, whatsapp, address, balance, credit_limit, credit_days, payment_terms, customer_number),
-        voucher_lines (id, product_id, qty, unit_price, unit_cost, total, products (id, sku, name, category))
+        voucher_lines (id, product_id, qty, unit_price, unit_cost, total, products (id, sku, name, category)),
+        ${SERVICE_LINES_SELECT}
       `)
       .eq('ref', ref)
       .maybeSingle()
@@ -78,6 +80,7 @@ export function useInvoicePreview() {
       setLoading(false)
       return
     }
+    addServiceLines(v)   // services (e.g. Delivery) print after the products
 
     // Resolve salesperson_id to the seller's name and house code, the same
     // way SalesInvoicesList does. This hook never did, so the template's

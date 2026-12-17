@@ -1,4 +1,5 @@
 import { useState, useEffect, useId, useMemo, useRef, lazy, Suspense } from 'react'
+import { SERVICE_LINES_SELECT, addServiceLines } from '../../lib/serviceLines'
 import { useSalespeople } from '../../lib/useSalespeople'
 import { salespersonCodeFor } from '../../lib/salespersonCode'
 import { invoiceFileName } from '../../lib/invoiceFileName'
@@ -50,14 +51,23 @@ interface DBProduct {
   id: string; sku: string; name: string; category: string
   cost_price: number; selling_price: number; wholesale_price: number; qty_on_hand: number
   units_per_carton?: number | null
+  // A service (e.g. Delivery) shown in the same picker. It is not stock: no
+  // stock check, no price ceiling, and it posts to its own account.
+  isService?: boolean
+  passThrough?: boolean   // money that is not sales income (Delivery float)
 }
+
+// Services live in their own table. In the form their id carries this prefix
+// so a line is always told apart from a product line.
+const SVC = 'svc:'
+const isSvcId = (id: string) => !!id && id.startsWith(SVC)
 
 // Wholesale invoices price at the product's wholesale_price (set on the
 // Pricing page) and may never exceed it. Discounts below it are fine.
 // Products with no wholesale price set fall back to retail selling_price
 // as both default and ceiling, and the UI flags them so they get fixed.
 const hasWholesale = (p: DBProduct) => (Number(p.wholesale_price) || 0) > 0
-const priceCap = (p: DBProduct) => hasWholesale(p) ? Number(p.wholesale_price) : (Number(p.selling_price) || 0)
+const priceCap = (p: DBProduct) => p.isService ? Infinity : hasWholesale(p) ? Number(p.wholesale_price) : (Number(p.selling_price) || 0)
 
 interface InvLine {
   // qty is ALWAYS pieces — the item ledger, stock checks and posting all
@@ -144,6 +154,9 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   const [sending, setSending] = useState(false)
   const [waSent, setWaSent] = useState(false)
   const [products, setProducts] = useState<DBProduct[]>([])
+  const [services, setServices] = useState<DBProduct[]>([])
+  // Everything that can go on a line: stock products first, then services.
+  const pickItems = useMemo(() => [...products, ...services], [products, services])
   const [filterCat, setFilterCat] = useState('all')
   const { groups, catsByGroup } = useCategories()
   const [allCustomers, setAllCustomers] = useState<DBCustomer[] | null>(null)
@@ -363,11 +376,13 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
       .select(`
         *,
         customers (id, name, company, contact_person, whatsapp, address, balance, credit_limit, credit_days, payment_terms, customer_number, tin_number),
-        voucher_lines (id, product_id, qty, unit_price, unit_cost, total, products (id, sku, name, category))
+        voucher_lines (id, product_id, qty, unit_price, unit_cost, total, products (id, sku, name, category)),
+        ${SERVICE_LINES_SELECT}
       `)
       .eq('id', voucherId)
       .single()
 
+    addServiceLines(voucher)   // services (e.g. Delivery) print after the products
     if (error || !voucher) {
       console.error('[sales-invoice] view-mode load failed:', error?.message, error?.details)
       showToast(`Failed to load invoice${error?.message ? ': ' + error.message : ''}`, 'error')
@@ -406,6 +421,15 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   const loadProducts = () => {
     supabase.from('products').select('id, sku, name, category, cost_price, selling_price, wholesale_price, qty_on_hand, units_per_carton')
       .eq('is_active', true).order('name').then(({ data }) => { if (data) setProducts(data) })
+    supabase.from('service_items').select('id, code, name, default_price, accounts(type)')
+      .eq('is_active', true).order('name').then(({ data }) => {
+        if (data) setServices((data as any[]).map(sv => ({
+          id: SVC + sv.id, sku: sv.code, name: sv.name, category: 'Service',
+          cost_price: 0, selling_price: Number(sv.default_price) || 0, wholesale_price: 0,
+          qty_on_hand: 0, units_per_carton: null, isService: true,
+          passThrough: (sv.accounts?.type || '') !== 'revenue',
+        })))
+      })
   }
 
   // Pull the full list of active wholesale contacts once on mount. This
@@ -508,8 +532,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   const updateLine = (i: number, field: keyof InvLine, val: string | number) => {
     const nl = [...lines]; nl[i] = { ...nl[i], [field]: val } as InvLine
     if (field === 'productId') {
-      const p = products.find(p => p.id === val)
-      if (p) { nl[i].name = p.name; nl[i].price = priceCap(p) }
+      const p = pickItems.find(p => p.id === val)
+      if (p) { nl[i].name = p.name; nl[i].price = p.isService ? (Number(p.selling_price) || 0) : priceCap(p) }
     }
     if (field === 'price') {
       // Ceiling is the wholesale price. Typing above it snaps back to it.
@@ -535,7 +559,10 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   const subtotal = lines.reduce((s, l) => s + l.amount, 0)
   // VAT only applies when org is VAT-registered. When disabled, the line price
   // IS the revenue (no VAT split). Toggle lives in Settings → Tax.
-  const vat = vatEnabled ? Math.round(subtotal * vatRate / (100 + vatRate)) : 0
+  // Pass-through services (Delivery) carry no VAT: that money is not a sale.
+  const passThroughTotal = lines.reduce((s, l) =>
+    s + (isSvcId(l.productId) && services.find(x => x.id === l.productId)?.passThrough ? l.amount : 0), 0)
+  const vat = vatEnabled ? Math.round((subtotal - passThroughTotal) * vatRate / (100 + vatRate)) : 0
   const netRevenue = subtotal - vat
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => { rememberToast(msg, type); setToast(msg); setToastType(type) }
 
@@ -559,7 +586,9 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
       return
     }
     if (!salespersonIdFinal) { showToast('Select a salesperson before posting', 'error'); return }
-    if (lines.every(l => !l.productId)) { showToast('Add at least one product', 'error'); return }
+    if (lines.every(l => !l.productId)) { showToast('Add at least one product or service', 'error'); return }
+    const zeroSvc = lines.find(l => isSvcId(l.productId) && !(l.amount > 0))
+    if (zeroSvc) { showToast(`Enter an amount for ${zeroSvc.name}`, 'error'); return }
     if (subtotal <= 0) { showToast('Invoice total must be greater than zero', 'error'); return }
 
     // ─── CREDIT GATE (migration 056, option B / flavor 2b) ──────────────────
@@ -664,7 +693,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
     // safety net for products that haven't been allocated to locations yet.
     const selectedLocForCheck = locations.find(l => l.code === locationCode)
     if (selectedLocForCheck) {
-      const productIds = lines.filter(l => l.productId).map(l => l.productId)
+      const productIds = lines.filter(l => l.productId && !isSvcId(l.productId)).map(l => l.productId)
       const { data: locStocks } = await supabase
         .from('product_locations')
         .select('product_id, qty_on_hand')
@@ -719,7 +748,11 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         paid_now: paidNow, paid_deposit_account_id: paidNow > 0 ? form.paidDepositAccountId : null,
         pay_method: depositAcc ? deriveMethod(depositAcc.code, depositAcc.name) : 'cash',
         paid_transaction_id: form.paidTransactionId || null,
-        lines: lines.map((line, i) => ({ line, i })).filter(x => x.line.productId).map(({ line, i }) => ({
+        services: lines.map((line, i) => ({ line, i })).filter(x => isSvcId(x.line.productId)).map(({ line, i }) => ({
+          line_number: i + 1, service_item_id: line.productId.slice(SVC.length), name: line.name,
+          qty: line.qty, price: line.price, amount: line.amount,
+        })),
+        lines: lines.map((line, i) => ({ line, i })).filter(x => x.line.productId && !isSvcId(x.line.productId)).map(({ line, i }) => ({
           line_number: i + 1, product_id: line.productId, name: line.name, qty: line.qty,
           price: line.price, amount: line.amount,
           discount_pct: (line.discountMode === 'absolute' && line.price > 0)
@@ -768,7 +801,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         voucher_lines: lines.filter(l => l.productId).map(l => ({
           qty: l.qty, unit_price: l.price, total: l.amount,
           discount_pct: l.discount, description: l.name,
-          products: { name: l.name, sku: products.find(p => p.id === l.productId)?.sku || '' }
+          products: { name: l.name, sku: pickItems.find(p => p.id === l.productId)?.sku || '' }
         })),
         // Always enter view mode for the post-save preview. Previously this
         // was conditional on paidNow > 0, which meant pure credit invoices
@@ -1061,7 +1094,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         <StepHeader num={1} title="Add Products" helper={
           lines.filter(l => l.productId).length === 0
             ? 'Search a product below, click to add. You can add as many as you need.'
-            : `${lines.filter(l => l.productId).length} product${lines.filter(l => l.productId).length === 1 ? '' : 's'} in this invoice`
+            : `${lines.filter(l => l.productId).length} item${lines.filter(l => l.productId).length === 1 ? '' : 's'} in this invoice`
         } />
 
         {/* Category filter pills */}
@@ -1087,13 +1120,14 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
         {/* Line item rows */}
         <div>
           {lines.map((line, i) => {
-            const visibleProducts = filterCat === 'all' ? products
+            // Services are offered whatever category filter is on.
+            const visibleProducts = [...(filterCat === 'all' ? products
               : filterCat.startsWith('group:') ? products.filter(p => {
                   const grp = filterCat.slice(6)
                   return (catsByGroup[grp] || []).some((c: {name:string}) => c.name === p.category)
                 })
-              : products.filter(p => p.category === filterCat)
-            const selectedProd = products.find(p => p.id === line.productId)
+              : products.filter(p => p.category === filterCat)), ...services]
+            const selectedProd = pickItems.find(p => p.id === line.productId)
             const search = productSearch[i] ?? null
             const searchMatches = search !== null && search.length > 0
               ? visibleProducts.filter(p =>
@@ -1101,7 +1135,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                   p.sku.toLowerCase().includes(search.toLowerCase())
                 ).slice(0, 8)
               : []
-            const lowStock = selectedProd && selectedProd.qty_on_hand < line.qty
+            const lowStock = selectedProd && !selectedProd.isService && selectedProd.qty_on_hand < line.qty
             const discountMode = line.discountMode || 'percent'
             return (
               <div key={i} style={{
@@ -1126,7 +1160,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                         <input
                           className="form-input"
                           aria-label="Search products by name or SKU"
-                          placeholder="Search product or SKU"
+                          placeholder="Search product, SKU or service"
                           value={search ?? ''}
                           onChange={e => setProductSearch(s => ({ ...s, [i]: e.target.value }))}
                           onFocus={() => setProductSearch(s => ({ ...s, [i]: s[i] ?? '' }))}
@@ -1156,12 +1190,14 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                                 <div style={{ minWidth: 0, flex: 1 }}>
                                   <div style={{ fontSize: 13, fontWeight: 600 }}>{p.name}</div>
                                   <div style={{ fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)', marginTop: 2 }}>
-                                    {p.sku} · Stock: <span style={{ color: p.qty_on_hand > 0 ? 'var(--green)' : 'var(--red)' }}>{p.qty_on_hand}</span>
+                                    {p.isService
+                                      ? <>{p.sku} · <span style={{ color: 'var(--accent)' }}>Service · no stock</span></>
+                                      : <>{p.sku} · Stock: <span style={{ color: p.qty_on_hand > 0 ? 'var(--green)' : 'var(--red)' }}>{p.qty_on_hand}</span></>}
                                   </div>
                                 </div>
                                 <div style={{ fontFamily: 'var(--mono)', fontSize: 12, fontWeight: 700, color: 'var(--accent)', marginLeft: 12, textAlign: 'right' }}>
-                                  {tzs(priceCap(p))}
-                                  {!hasWholesale(p) && <div style={{ fontSize: 9, fontWeight: 500, color: 'var(--amber, #d48744)' }}>no wholesale price · retail</div>}
+                                  {p.isService ? (Number(p.selling_price) > 0 ? tzs(Number(p.selling_price)) : 'Enter amount') : tzs(priceCap(p))}
+                                  {!p.isService && !hasWholesale(p) && <div style={{ fontSize: 9, fontWeight: 500, color: 'var(--amber, #d48744)' }}>no wholesale price · retail</div>}
                                 </div>
                               </div>
                             ))}
@@ -1179,9 +1215,11 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                           <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{selectedProd.name}</div>
                           <div style={{ fontSize: 10, color: 'var(--text3)', fontFamily: 'var(--mono)', marginTop: 2, display: 'flex', gap: 10 }}>
                             <span>{selectedProd.sku}</span>
-                            <span style={{ color: lowStock ? 'var(--red)' : 'var(--text3)' }}>
-                              Stock: {selectedProd.qty_on_hand} {lowStock && '⚠'}
-                            </span>
+                            {selectedProd.isService
+                              ? <span style={{ color: 'var(--accent)' }}>Service · no stock taken</span>
+                              : <span style={{ color: lowStock ? 'var(--red)' : 'var(--text3)' }}>
+                                  Stock: {selectedProd.qty_on_hand} {lowStock && '⚠'}
+                                </span>}
                           </div>
                         </div>
                         <button
@@ -1246,10 +1284,10 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                     <div>
                       <div style={{ fontSize: 9, fontFamily: 'var(--mono)', color: 'var(--text3)', textTransform: 'uppercase', marginBottom: 4 }}>Unit Price</div>
                       <input type="number" className="form-input"
-                        value={line.price} max={selectedProd ? priceCap(selectedProd) : undefined}
+                        value={line.price} max={selectedProd && !selectedProd.isService ? priceCap(selectedProd) : undefined}
                         onChange={e => updateLine(i, 'price', parseFloat(e.target.value) || 0)}
                         style={{ fontFamily: 'var(--mono)', fontSize: 13, textAlign: 'right' }} />
-                      {selectedProd && (
+                      {selectedProd && !selectedProd.isService && (
                         <div style={{ fontSize: 9, fontFamily: 'var(--mono)', marginTop: 3, color: hasWholesale(selectedProd) ? 'var(--text3)' : 'var(--amber, #d48744)' }}>
                           {hasWholesale(selectedProd)
                             ? `Max ${tzs(priceCap(selectedProd))} (wholesale)`
