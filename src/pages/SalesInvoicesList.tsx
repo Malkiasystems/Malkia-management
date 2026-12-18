@@ -21,6 +21,7 @@ import { loadWAConfig, sendWhatsApp, formatInvoiceMessage } from '../lib/whatsap
 import type { WAConfig } from '../lib/whatsapp'
 import Toast from '../components/Toast'
 import { printHtmlDocument } from '../lib/printDocument'
+import { useInvoicePrints, stampedInvoiceHtml, printSummary, loadPrintHistories, type PrintEvent } from '../lib/invoicePrints'
 
 interface Props {
   onNav: (p: Page) => void
@@ -68,6 +69,9 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
 
   // Preview modal state — lets users view/reprint an invoice without leaving this page
   const [previewVoucher, setPreviewVoucher] = useState<any>(null)
+  // Print history: for the invoice being viewed, and for every invoice in the list.
+  const prints = useInvoicePrints(previewVoucher?.ref)
+  const [printHistory, setPrintHistory] = useState<Map<string, PrintEvent[]>>(new Map())
   const [invoiceSettings, setInvoiceSettings] = useState<any>(null)
   const [waConfig, setWaConfig] = useState<WAConfig | null>(null)
   const [sending, setSending] = useState(false)
@@ -221,7 +225,16 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
           @page{size:A4;margin:0}
         }
       </style>
-    </head><body>${el.outerHTML}</body></html>`)
+    </head><body>${stampedInvoiceHtml(el.outerHTML, prints.info)}</body></html>`)
+    if (printRes.ok) {
+      prints.recordPrint()
+      // keep the list in step without a reload
+      const ref = previewVoucher.ref, me = prints.info?.me
+      if (me) setPrintHistory(prev => {
+        const next = new Map(prev); const list = next.get(ref) || []
+        next.set(ref, [...list, { copy_no: list.length + 1, by: me, at: new Date().toISOString() }]); return next
+      })
+    }
     if (!printRes.ok && printRes.error) alert(printRes.error)
   }
 
@@ -333,6 +346,7 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
 
     setInvoices(enriched)
     setLoading(false)
+    loadPrintHistories(enriched.map(v => v.ref)).then(setPrintHistory)
   }
 
   // Apply search + status filters client-side so they feel instant
@@ -484,7 +498,19 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
                   onMouseLeave={e => (e.currentTarget.style.background = '')}
                 >
                   <td className="td-mono" style={{ fontSize: 11, color: 'var(--text3)' }}>{inv.posting_date}</td>
-                  <td className="td-mono" style={{ color: 'var(--accent)', fontWeight: 600 }}>{inv.ref}</td>
+                  <td className="td-mono" style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                    {inv.ref}
+                    {(() => {
+                      const h = printHistory.get(inv.ref)
+                      if (!h || !h.length) return null
+                      return (
+                        <div title={h.map(e => `${e.copy_no === 1 ? 'Original' : 'Copy ' + e.copy_no}: ${e.by}, ${new Date(e.at).toLocaleString('en-GB')}`).join('\n')}
+                          style={{ fontSize: 9, fontWeight: 600, marginTop: 2, color: h.length > 1 ? 'var(--red)' : 'var(--text3)', whiteSpace: 'nowrap' }}>
+                          Printed {h.length}× · {h[h.length - 1].by.split(' ')[0]}
+                        </div>
+                      )
+                    })()}
+                  </td>
                   <td>
                     <div className="td-bold">{inv.customers?.company || inv.customers?.name || '—'}</div>
                     {inv.customers?.customer_number && (
@@ -540,6 +566,11 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
           }}>
             <div style={{ fontFamily: 'var(--display)', fontSize: 14, fontWeight: 700 }}>
               Invoice — {previewVoucher.ref}
+              {prints.info && prints.info.prints > 0 && (
+                <span style={{ marginLeft: 12, fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--red)', fontWeight: 700 }}>
+                  {printSummary(prints.info.history)}
+                </span>
+              )}
             </div>
             <div style={{ display: 'flex', gap: 10 }}>
               <button className="btn btn-primary" onClick={printPreview} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -548,7 +579,7 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
                   <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
                   <rect x="6" y="14" width="12" height="8"/>
                 </svg>
-                Print / PDF
+                {prints.info && prints.info.prints > 0 ? `Print copy ${prints.info.prints + 1}` : 'Print / PDF'}
               </button>
               <button className="btn btn-ghost btn-sm" onClick={downloadPNG} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">

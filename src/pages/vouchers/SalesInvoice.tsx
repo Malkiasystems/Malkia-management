@@ -19,6 +19,7 @@ import { useUserLocation } from '../../lib/useUserLocation'
 import { useAuth } from '../../lib/useAuth'
 import { useSettings } from '../../lib/settingsLoader'
 import { printHtmlDocument } from '../../lib/printDocument'
+import { useInvoicePrints, stampedInvoiceHtml, printSummary } from '../../lib/invoicePrints'
 import './SalesInvoice.css'
 import { useIsMobile } from '../../lib/useIsMobile'
 import { creditDaysOf, invoiceDueDate } from '../../lib/dueDate'
@@ -150,6 +151,8 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
   const [posting, setPosting] = useState(false)
   const [showInvoice, setShowInvoice] = useState(false)
   const [lastInvoice, setLastInvoice] = useState<any>(null)
+  // Print history of the invoice on screen: a reprint is stamped as a copy and recorded.
+  const prints = useInvoicePrints(lastInvoice?.ref)
   const [invoiceSettings, setInvoiceSettings] = useState<any>(null)
   const [sending, setSending] = useState(false)
   const [waSent, setWaSent] = useState(false)
@@ -1792,7 +1795,14 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
     {showInvoice && lastInvoice && (
       <div className="voucher-modal-overlay voucher-document" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.88)', display: 'flex', flexDirection: 'column', zIndex: 9999 }}>
         <div className="voucher-mobile-toolbar" style={{ background: 'var(--surface)', borderBottom: '1px solid var(--border)', padding: '12px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
-          <div style={{ fontFamily: 'var(--display)', fontSize: 14, fontWeight: 700 }}>Invoice — {lastInvoice.ref}</div>
+          <div style={{ fontFamily: 'var(--display)', fontSize: 14, fontWeight: 700 }}>
+            Invoice — {lastInvoice.ref}
+            {prints.info && prints.info.prints > 0 && (
+              <span style={{ marginLeft: 12, fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--red)', fontWeight: 700 }}>
+                {printSummary(prints.info.history)}
+              </span>
+            )}
+          </div>
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="btn btn-primary" onClick={() => {
               const el = document.getElementById('malkia-invoice')
@@ -1840,11 +1850,12 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                     @page{size:A4;margin:0}
                   }
                 </style>
-              </head><body>${el.outerHTML}</body></html>`)
+              </head><body>${stampedInvoiceHtml(el.outerHTML, prints.info)}</body></html>`)
     if (!printRes.ok && printRes.error) alert(printRes.error)
+    if (printRes.ok) prints.recordPrint()
             }} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-              Print / PDF
+              {prints.info && prints.info.prints > 0 ? `Print copy ${prints.info.prints + 1}` : 'Print / PDF'}
             </button>
 
             {/* Save as PNG — generates a crisp image of the invoice for easy

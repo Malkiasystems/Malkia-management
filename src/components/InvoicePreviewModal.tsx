@@ -12,6 +12,7 @@
 
 import { MalkiaInvoice } from '../pages/InvoiceTemplate'
 import { printHtmlDocument } from '../lib/printDocument'
+import { useInvoicePrints, stampedInvoiceHtml, printSummary } from '../lib/invoicePrints'
 import { invoiceFileName } from '../lib/invoiceFileName'
 
 interface Props {
@@ -39,6 +40,8 @@ const IconImage = () => (
 )
 
 export default function InvoicePreviewModal({ voucher, settings, onClose, domId = 'invoice-preview-modal' }: Props) {
+  // Print history: a reprint is stamped as a copy and recorded.
+  const prints = useInvoicePrints(voucher?.ref)
   if (!voucher) return null
 
   const printPreview = () => {
@@ -58,8 +61,9 @@ export default function InvoicePreviewModal({ voucher, settings, onClose, domId 
           @page{size:A4;margin:0}
         }
       </style>
-    </head><body>${el.outerHTML}</body></html>`)
+    </head><body>${stampedInvoiceHtml(el.outerHTML, prints.info)}</body></html>`)
     if (!printRes.ok && printRes.error) alert(printRes.error)
+    if (printRes.ok) prints.recordPrint()
   }
 
   // html2canvas is loaded lazily from CDN on first use and cached on window.
@@ -110,10 +114,15 @@ export default function InvoicePreviewModal({ voucher, settings, onClose, domId 
           <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: statusColor, fontWeight: 700 }}>
             {statusLabel}
           </div>
+          {prints.info && prints.info.prints > 0 && (
+            <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--red)', fontWeight: 700 }}>
+              {printSummary(prints.info.history)}
+            </div>
+          )}
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
           <button className="btn btn-primary" onClick={printPreview} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <IconPrint /> Print / PDF
+            <IconPrint /> {prints.info && prints.info.prints > 0 ? `Print copy ${prints.info.prints + 1}` : 'Print / PDF'}
           </button>
           <button className="btn btn-ghost btn-sm" onClick={downloadPNG} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <IconImage /> Save PNG
