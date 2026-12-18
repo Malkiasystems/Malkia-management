@@ -19,7 +19,7 @@ import { useUserLocation } from '../../lib/useUserLocation'
 import { useAuth } from '../../lib/useAuth'
 import { useSettings } from '../../lib/settingsLoader'
 import { printHtmlDocument } from '../../lib/printDocument'
-import { useInvoicePrints, stampedInvoiceHtml, printSummary } from '../../lib/invoicePrints'
+import { useInvoicePrints, stampedInvoiceHtml, stampForImage, printSummary } from '../../lib/invoicePrints'
 import './SalesInvoice.css'
 import { useIsMobile } from '../../lib/useIsMobile'
 import { creditDaysOf, invoiceDueDate } from '../../lib/dueDate'
@@ -1874,6 +1874,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                 // captured image only contains the top ~800px.
                 const fullWidth = el.scrollWidth || el.offsetWidth
                 const fullHeight = el.scrollHeight || el.offsetHeight
+                const unstamp = stampForImage(el as HTMLElement, prints.info)
                 ;(window as any).html2canvas(el, {
                   scale: 1.5,
                   useCORS: true,
@@ -1886,13 +1887,14 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
                   scrollY: 0,
                 })
                   .then((canvas: HTMLCanvasElement) => {
+                    unstamp(); prints.recordPrint()
                     const link = document.createElement('a')
                     link.download = `${invoiceFileBase()}.png`
                     link.href = canvas.toDataURL('image/png')
                     link.click()
                     showToast('Image downloaded')
                   })
-                  .catch(() => showToast('Image generation failed', 'error'))
+                  .catch(() => { unstamp(); showToast('Image generation failed', 'error') })
               }
               if (existing) {
                 generate()

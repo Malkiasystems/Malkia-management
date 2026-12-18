@@ -12,7 +12,7 @@
 
 import { MalkiaInvoice } from '../pages/InvoiceTemplate'
 import { printHtmlDocument } from '../lib/printDocument'
-import { useInvoicePrints, stampedInvoiceHtml, printSummary } from '../lib/invoicePrints'
+import { useInvoicePrints, stampedInvoiceHtml, stampForImage, printSummary } from '../lib/invoicePrints'
 import { invoiceFileName } from '../lib/invoiceFileName'
 
 interface Props {
@@ -73,17 +73,19 @@ export default function InvoicePreviewModal({ voucher, settings, onClose, domId 
     const generate = () => {
       const fullWidth = el.scrollWidth || (el as HTMLElement).offsetWidth
       const fullHeight = el.scrollHeight || (el as HTMLElement).offsetHeight
+      const unstamp = stampForImage(el as HTMLElement, prints.info)
       ;(window as any).html2canvas(el, {
         scale: 1.5, useCORS: true, backgroundColor: '#ffffff',
         width: fullWidth, height: fullHeight,
         windowWidth: fullWidth, windowHeight: fullHeight,
         scrollX: 0, scrollY: 0,
       }).then((canvas: HTMLCanvasElement) => {
+        unstamp(); prints.recordPrint()
         const link = document.createElement('a')
         link.download = `Invoice-${voucher.ref}.png`
         link.href = canvas.toDataURL('image/png')
         link.click()
-      }).catch(() => {})
+      }).catch(() => { unstamp() })
     }
     if ((window as any).html2canvas) { generate(); return }
     const script = document.createElement('script')
@@ -125,7 +127,7 @@ export default function InvoicePreviewModal({ voucher, settings, onClose, domId 
             <IconPrint /> {prints.info && prints.info.prints > 0 ? `Print copy ${prints.info.prints + 1}` : 'Print / PDF'}
           </button>
           <button className="btn btn-ghost btn-sm" onClick={downloadPNG} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <IconImage /> Save PNG
+            <IconImage /> {prints.info && prints.info.prints > 0 ? `Save PNG (copy ${prints.info.prints + 1})` : 'Save PNG'}
           </button>
           <button className="btn btn-ghost" onClick={onClose}>Close</button>
         </div>

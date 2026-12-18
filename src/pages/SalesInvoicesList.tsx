@@ -21,7 +21,7 @@ import { loadWAConfig, sendWhatsApp, formatInvoiceMessage } from '../lib/whatsap
 import type { WAConfig } from '../lib/whatsapp'
 import Toast from '../components/Toast'
 import { printHtmlDocument } from '../lib/printDocument'
-import { useInvoicePrints, stampedInvoiceHtml, printSummary, loadPrintHistories, type PrintEvent } from '../lib/invoicePrints'
+import { useInvoicePrints, stampedInvoiceHtml, stampForImage, printSummary, loadPrintHistories, type PrintEvent } from '../lib/invoicePrints'
 
 interface Props {
   onNav: (p: Page) => void
@@ -171,6 +171,7 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
       // html2canvas captures only the viewport-visible portion.
       const fullWidth = el.scrollWidth || el.offsetWidth
       const fullHeight = el.scrollHeight || el.offsetHeight
+      const unstamp = stampForImage(el as HTMLElement, prints.info)
       ;(window as any).html2canvas(el, {
         scale: 1.5,
         useCORS: true,
@@ -183,13 +184,14 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
         scrollY: 0,
       })
         .then((canvas: HTMLCanvasElement) => {
+          unstamp(); notePrinted()
           const link = document.createElement('a')
           link.download = `Invoice-${previewVoucher.ref}.png`
           link.href = canvas.toDataURL('image/png')
           link.click()
           setToast('Image downloaded'); setToastType('success')
         })
-        .catch(() => { setToast('Image generation failed'); setToastType('error') })
+        .catch(() => { unstamp(); setToast('Image generation failed'); setToastType('error') })
     }
     if (existing) {
       generate()
@@ -200,6 +202,16 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
       script.onerror = () => { setToast('Could not load image library'); setToastType('error') }
       document.body.appendChild(script)
     }
+  }
+
+  // A print or a saved picture: record it, and keep the list in step without a reload.
+  const notePrinted = () => {
+    prints.recordPrint()
+    const ref = previewVoucher?.ref, me = prints.info?.me
+    if (ref && me) setPrintHistory(prev => {
+      const next = new Map(prev); const list = next.get(ref) || []
+      next.set(ref, [...list, { copy_no: list.length + 1, by: me, at: new Date().toISOString() }]); return next
+    })
   }
 
   const printPreview = () => {
@@ -226,15 +238,7 @@ export default function SalesInvoicesList({ onNav: _onNav }: Props) {
         }
       </style>
     </head><body>${stampedInvoiceHtml(el.outerHTML, prints.info)}</body></html>`)
-    if (printRes.ok) {
-      prints.recordPrint()
-      // keep the list in step without a reload
-      const ref = previewVoucher.ref, me = prints.info?.me
-      if (me) setPrintHistory(prev => {
-        const next = new Map(prev); const list = next.get(ref) || []
-        next.set(ref, [...list, { copy_no: list.length + 1, by: me, at: new Date().toISOString() }]); return next
-      })
-    }
+    if (printRes.ok) notePrinted()
     if (!printRes.ok && printRes.error) alert(printRes.error)
   }
 
