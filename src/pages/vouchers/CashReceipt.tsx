@@ -234,8 +234,15 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
   // Reset the form after a successful post. Keeps the user on the same page
   // with a clean slate — no page reload, no scroll jump, no lost toast.
   const receiptKey = useRef(crypto.randomUUID())
-  const resetFormAfterPost = async () => {
-    const newRef = await nextRef('cash_receipt')
+  // The form is cleared at once with the next number worked out from the one
+  // just posted, so the cashier can carry on straight away. The real next
+  // number is then confirmed with the server in the background (someone else
+  // may have posted in between; the server also re-numbers at posting if so).
+  const resetFormAfterPost = async (postedRef?: string) => {
+    const m = (postedRef || '').match(/^(.*-)(\d+)$/)
+    const guess = m ? m[1] + String(parseInt(m[2], 10) + 1).padStart(m[2].length, '0') : ''
+    const newRef = guess || await nextRef('cash_receipt')
+    if (guess) nextRef('cash_receipt').then(r => setForm(f => (f.ref === guess && r !== guess ? { ...f, ref: r } : f))).catch(() => {})
     receiptKey.current = crypto.randomUUID()
     setReceiptType('customer')
     setForm(f => ({
@@ -266,8 +273,28 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
     posting: false, pendingCount: 0, postedCount: 0,
   })
 
+  // Wrapper: the button says "Posting…" from the moment it is pressed. Before,
+  // it only changed after the date and reference checks had finished, so for a
+  // second or two nothing seemed to happen (and a second press was possible).
   const post = async () => {
-    // Date check is shared by all three modes.
+    if (posting) return
+    setPosting(true)
+    try { await runPost() } finally { setPosting(false) }
+  }
+
+  const runPost = async () => {
+    // Date check is shared by all three modes. For a single receipt with a
+    // bank or mobile reference, the reference check starts at the same moment
+    // instead of waiting for the date check to come back.
+    const earlyAmount = parseFloat(form.amount) || 0
+    const wantsRefCheck = receiptType !== 'batch' && earlyAmount > 0 && !!form.depositAccountId
+      && !!form.transactionId.trim() && form.method !== 'cash'
+    const refCheckEarly = wantsRefCheck ? checkReference({
+      depositAccountId: form.depositAccountId,
+      paymentRef: form.transactionId.trim(),
+      amount: earlyAmount, postingDate: form.date,
+      customerId: receiptType === 'customer' ? paymentState.selectedCustomer?.id : null,
+    }) : null
     const dateCheck = await validatePostingDate(form.date, isSuperAdmin())
     if (!dateCheck.allowed) { showToast(dateCheck.error || 'Date not allowed', 'error'); return }
 
@@ -300,7 +327,7 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
     let refGuardOverridden = false
     let overrideAudit: Record<string, string | undefined> | undefined
     if (form.transactionId.trim() && form.method !== 'cash') {
-      const g = await checkReference({
+      const g = refCheckEarly ? await refCheckEarly : await checkReference({
         depositAccountId: form.depositAccountId,
         paymentRef: form.transactionId.trim(),
         amount, postingDate: form.date,
@@ -380,7 +407,7 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
           ? `${data.ref} posted · ${allocCount} invoice${allocCount > 1 ? 's' : ''} settled · TZS ${paymentState.allocatedTotal.toLocaleString()}`
           : `${data.ref} posted · TZS ${amount.toLocaleString()} credit on account`
       )
-      await resetFormAfterPost()
+      await resetFormAfterPost(data.ref)
     } catch (err: any) {
       showToast('' + (err.message || 'Something went wrong'), 'error')
     } finally {

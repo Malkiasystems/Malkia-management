@@ -107,23 +107,32 @@ export async function checkReference(args: {
     const fp = refFingerprint(args.paymentRef)
     if (!fp) return OK
 
-    // Account settings: internal-cash accounts and mode 'off' skip all.
-    const { data: acct } = await supabase.from('accounts')
-      .select('name, ref_guard_mode, no_external_ref')
-      .eq('id', args.depositAccountId).maybeSingle()
-    if (!acct || acct.no_external_ref || acct.ref_guard_mode === 'off') return OK
-
-    // Candidates on the same account within the window.
+    // The three reads below used to run one after another, each a full trip
+    // to the server before the next started. None depends on another's
+    // answer, so they go out together (18 Dec 2026: receipts were slow to post).
     const from = new Date(args.postingDate); from.setDate(from.getDate() - REF_GUARD.WINDOW_DAYS)
     const fromIso = from.toISOString().slice(0, 10)
-    const { data: cands } = await supabase.from('vouchers')
-      .select('ref, payment_ref, payment_ref_fp, posting_date, total_amount, description, customer_id')
-      .eq('deposit_account_id', args.depositAccountId)
-      .eq('status', 'posted')
-      .not('payment_ref_fp', 'is', null)
-      .gte('posting_date', fromIso)
-      .order('posting_date', { ascending: false })
-      .limit(REF_GUARD.CANDIDATE_LIMIT)
+    const [{ data: acct }, { data: cands }, { data: fmts }] = await Promise.all([
+      // Account settings: internal-cash accounts and mode 'off' skip all.
+      supabase.from('accounts')
+        .select('name, ref_guard_mode, no_external_ref')
+        .eq('id', args.depositAccountId).maybeSingle(),
+      // Candidates on the same account within the window.
+      supabase.from('vouchers')
+        .select('ref, payment_ref, payment_ref_fp, posting_date, total_amount, description, customer_id')
+        .eq('deposit_account_id', args.depositAccountId)
+        .eq('status', 'posted')
+        .not('payment_ref_fp', 'is', null)
+        .gte('posting_date', fromIso)
+        .order('posting_date', { ascending: false })
+        .limit(REF_GUARD.CANDIDATE_LIMIT),
+      // Format profile (layer 3b).
+      supabase.from('ref_formats')
+        .select('shape, sample_count, status')
+        .eq('account_id', args.depositAccountId)
+        .neq('status', 'rejected'),
+    ])
+    if (!acct || acct.no_external_ref || acct.ref_guard_mode === 'off') return OK
 
     const rows = (cands || []) as any[]
     const toMatch = (v: any): RefGuardMatch => ({
@@ -209,10 +218,6 @@ export async function checkReference(args: {
     }
 
     // Layer 3b: format profile. Multiple shapes per account by design.
-    const { data: fmts } = await supabase.from('ref_formats')
-      .select('shape, sample_count, status')
-      .eq('account_id', args.depositAccountId)
-      .neq('status', 'rejected')
     const shapes = (fmts || []) as any[]
     const totalSamples = shapes.reduce((s, f) => s + (f.sample_count || 0), 0)
     if (totalSamples >= REF_GUARD.MIN_SAMPLES) {

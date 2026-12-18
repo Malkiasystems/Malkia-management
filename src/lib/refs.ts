@@ -48,7 +48,7 @@ export const nextRef = async (type: string, branchCode: string = DEFAULT_BRANCH)
 
   try {
     // Check vouchers table
-    const { data: vData } = await supabase
+    const vQuery = supabase
       .from('vouchers')
       .select('ref')
       .like('ref', `${pattern}%`)
@@ -58,12 +58,14 @@ export const nextRef = async (type: string, branchCode: string = DEFAULT_BRANCH)
     // Also check journals table (refs there are prefixed with JV-)
     // The journal ref is 'JV-CS-10-0165', the voucher ref is 'CS-10-0165'
     // We also check journals.source_ref which stores the raw ref
-    const { data: jData } = await supabase
+    const jQuery = supabase
       .from('journals')
       .select('source_ref')
       .like('source_ref', `${pattern}%`)
       .order('source_ref', { ascending: false })
       .limit(1)
+    // Both reads go out together; neither needs the other's answer.
+    const [{ data: vData }, { data: jData }] = await Promise.all([vQuery, jQuery])
 
     let maxSeq = 0
 
