@@ -1,4 +1,5 @@
 import MobileDisclosure from '../components/MobileDisclosure'
+import CustomerMatching from '../components/CustomerMatching'
 import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue, useId } from 'react'
 import { useSalespeople } from '../lib/useSalespeople'
 import { supabase } from '../lib/supabase'
@@ -508,6 +509,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
 
   const showToast = (msg: string, type: 'success'|'error' = 'success') => { setToast(msg); setToastType(type) }
 
+  const [showMatching, setShowMatching] = useState(false)
   const openLedger = async (c: Customer) => {
     setSelected(c); setView('ledger'); setLoadingLedger(true)
     onLedgerChange?.(c.id)   // remember it, so returning from a receipt reopens this ledger
@@ -997,10 +999,18 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                 Remind
               </button>
             )}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowMatching(true)}
+              title="See which invoices each payment and credit note was used on, and put it right">
+              Matching
+            </button>
           </div>
         </div>
 
         {waDialog}
+        {showMatching && (
+          <CustomerMatching customerId={selected.id} customerName={selected.company || selected.name}
+            onClose={() => setShowMatching(false)} onChanged={() => { openLedger(selected) }} />
+        )}
 
         {/* Credit hold banner (migration 056). Shows when a customer is held;
             a super admin releases it here, which is the only way to unblock
