@@ -39,10 +39,12 @@ export function printSummary(history: PrintEvent[]): string {
  * If the print history could not be loaded, nothing is stamped: better a clean
  * page than a wrong copy number.
  */
+// The COPY mark is kept small and faint: the invoice's display font is very
+// wide, and a large mark ran off the page and sat across the figures.
 function copyStampHtml(info: PrintInfo, now: Date): string {
   const strip = `COPY ${info.prints + 1} · Reprinted by ${esc(info.me)} · ${stampTime(now)}`
   return `<div style="position:absolute;top:0;left:0;right:0;height:18px;background:#b91c1c;color:#fff;font:700 9px/18px 'DM Mono',ui-monospace,monospace;letter-spacing:.12em;text-align:center;text-transform:uppercase;z-index:5">${strip}</div>` +
-    `<div style="position:absolute;top:430px;left:0;right:0;text-align:center;font:800 150px/1 Syne,Arial,sans-serif;letter-spacing:.08em;color:rgba(185,28,28,.07);transform:rotate(-28deg);pointer-events:none;z-index:4">COPY</div>`
+    `<div style="position:absolute;top:540px;left:0;right:0;text-align:center;font:800 92px/1 Syne,Arial,sans-serif;letter-spacing:.04em;color:rgba(185,28,28,.045);transform:rotate(-24deg);pointer-events:none;z-index:4">COPY</div>`
 }
 
 export function stampedInvoiceHtml(invoiceHtml: string, info: PrintInfo | null, now = new Date()): string {
