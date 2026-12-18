@@ -400,21 +400,26 @@ async function executeCreditNote(c: ExecuteContext): Promise<ExecutorResult> {
     lines?: Array<{ productId: string; name: string; creditQty: number; unitPrice: number; unitCost: number; amount: number }>
     locationCode?: string
     originalRef?: string
+    revenueCode?: string
   }
 
-  // Required accounts (same codes as CreditNote.tsx)
-  const acctCodes = ['4010', '1050', '5010', '1110', '1100']
+  // Sales account the credit comes off: wholesale invoices are 4011, retail
+  // cash sales 4010. Older pending requests carry no revenueCode, so fall back
+  // to the original document's prefix.
+  const revenueCode = p.revenueCode === '4011' || p.revenueCode === '4010' ? p.revenueCode
+    : (p.originalRef || '').toUpperCase().startsWith('SI-') ? '4011' : '4010'
+  const acctCodes = [revenueCode, '1050', '5010', '1110', '1100']
   const { data: acctData, error: aErr } = await supabase
     .from('accounts').select('id, code').in('code', acctCodes)
   if (aErr) return { success: false, error: 'Account lookup: ' + aErr.message }
 
   const acct = (code: string) => acctData?.find(a => a.code === code)?.id
-  const revenueId = acct('4010')
+  const revenueId = acct(revenueCode)
   const arId = acct('1050')
   const cogsId = acct('5010')
   const inventoryId = acct('1110')
 
-  if (!revenueId) return { success: false, error: 'Revenue account (4010) missing' }
+  if (!revenueId) return { success: false, error: `Revenue account (${revenueCode}) missing` }
   if (!arId) throw new Error('AR account 1050 is missing.')
   const refund = await creditRefund(p.originalRef,p.customerId,p.amount,arId)
 

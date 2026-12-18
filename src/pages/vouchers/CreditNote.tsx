@@ -22,10 +22,18 @@ interface OriginalLine {
   origQty: number
   creditQty: number
   unitPrice: number
+  // What the customer was actually charged for the whole line (after any line
+  // discount). A credit can never give back more than this.
+  lineTotal: number
   unitCost: number
   amount: number
   selected: boolean
 }
+
+// Credit for part of a line: the full line total when all of it is credited,
+// otherwise in proportion to the quantity.
+const creditFor = (l: { origQty: number; lineTotal: number }, qty: number) =>
+  qty >= l.origQty ? l.lineTotal : Math.round(qty * l.lineTotal / (l.origQty || 1))
 
 interface OriginalVoucher {
   id: string
@@ -60,7 +68,7 @@ export default function CreditNote({ onNav }: Props) {
   const [manualAmount, setManualAmount] = useState('')
   const [manualCustomer, setManualCustomer] = useState('')
   const [custResults, setCustResults] = useState<{ id: string; name: string; balance: number }[]>([])
-  const [selectedCust, setSelectedCust] = useState<{ id: string; name: string; balance: number } | null>(null)
+  const [selectedCust, setSelectedCust] = useState<{ id: string; name: string; balance: number; customer_type?: string | null } | null>(null)
   const [showDrop, setShowDrop] = useState(false)
 
   // Existing credit notes against this invoice (duplicate check)
@@ -189,9 +197,12 @@ export default function CreditNote({ onNav }: Props) {
       name: l.description || '',
       origQty: l.qty || 0,
       creditQty: l.qty || 0,
-      unitPrice: l.unit_price || 0,
+      // Price per unit as charged: the line total over the quantity, so a line
+      // discount on the invoice is respected. Falls back to the list price.
+      unitPrice: (l.qty && l.total != null) ? Math.round((l.total / l.qty) * 100) / 100 : (l.unit_price || 0),
       unitCost: l.unit_cost || 0,
-      amount: (l.qty || 0) * (l.unit_price || 0),
+      lineTotal: l.total != null ? l.total : (l.qty || 0) * (l.unit_price || 0),
+      amount: l.total != null ? l.total : (l.qty || 0) * (l.unit_price || 0),
       selected: true,
     }))
 
@@ -216,7 +227,7 @@ export default function CreditNote({ onNav }: Props) {
   const searchCust = async (val: string) => {
     setManualCustomer(val)
     if (val.length < 2) { setCustResults([]); setShowDrop(false); return }
-    const { data } = await supabase.from('customers').select('id, name, balance').or(`name.ilike.%${val}%`).limit(6)
+    const { data } = await supabase.from('customers').select('id, name, balance, customer_type').or(`name.ilike.%${val}%`).limit(6)
     if (data && data.length > 0) { setCustResults(data); setShowDrop(true) }
     setSelectedCust(null)
   }
@@ -227,7 +238,7 @@ export default function CreditNote({ onNav }: Props) {
     const lines = [...original.lines]
     lines[i] = { ...lines[i], selected: !lines[i].selected }
     if (!lines[i].selected) lines[i] = { ...lines[i], creditQty: 0, amount: 0 }
-    else lines[i] = { ...lines[i], creditQty: lines[i].origQty, amount: lines[i].origQty * lines[i].unitPrice }
+    else lines[i] = { ...lines[i], creditQty: lines[i].origQty, amount: lines[i].lineTotal }
     setOriginal({ ...original, lines })
   }
 
@@ -235,11 +246,17 @@ export default function CreditNote({ onNav }: Props) {
     if (!original) return
     const lines = [...original.lines]
     const capped = Math.min(Math.max(0, qty), lines[i].origQty)
-    lines[i] = { ...lines[i], creditQty: capped, amount: capped * lines[i].unitPrice, selected: capped > 0 }
+    lines[i] = { ...lines[i], creditQty: capped, amount: creditFor(lines[i], capped), selected: capped > 0 }
     setOriginal({ ...original, lines })
   }
 
   // ── COMPUTED TOTALS ──────────────────────────────────────
+  // Sales account the credit comes off. An invoice is wholesale (B2B, 4011), a
+  // cash sale is retail (B2C, 4010): the same accounts the sale itself went to.
+  // With no original document, the customer's type decides.
+  const revenueCode = original
+    ? (original.type === 'sales_invoice' ? '4011' : '4010')
+    : (selectedCust?.customer_type === 'wholesale' ? '4011' : '4010')
   const selectedLines = original?.lines.filter(l => l.selected) || []
   const creditSubtotal = original
     ? selectedLines.reduce((s, l) => s + l.amount, 0)
@@ -289,6 +306,7 @@ export default function CreditNote({ onNav }: Props) {
           })),
         locationCode,
         originalRef: original?.ref,
+        revenueCode,
       }
 
       const res = await submitForApproval({
@@ -358,14 +376,14 @@ export default function CreditNote({ onNav }: Props) {
 
     try {
       // Fetch required accounts
-      const acctCodes = ['4010', '1050', '5010', '1110']
+      const acctCodes = [revenueCode, '1050', '5010', '1110']
       const { data: acctData } = await supabase.from('accounts').select('id, code').in('code', acctCodes)
       const acct = (code: string) => acctData?.find(a => a.code === code)?.id
-      const revenueId = acct('4010')
+      const revenueId = acct(revenueCode)
       const arId = acct('1050')
       const cogsId = acct('5010')
       const inventoryId = acct('1110')
-      if (!revenueId || !arId) throw new Error('Revenue (4010) or AR (1050) account not found in Chart of Accounts')
+      if (!revenueId || !arId) throw new Error(`Revenue (${revenueCode}) or AR (1050) account not found in Chart of Accounts`)
 
       // ── CREATE JOURNAL ───────────────────
 
@@ -383,7 +401,7 @@ export default function CreditNote({ onNav }: Props) {
       const jLines: { journal_id: string; line_number: number; account_id: string; description: string; debit: number; credit: number }[] = []
       let ln = 1
 
-      // Dr Revenue (4010) — sales reduction
+      // Dr Revenue (4011 wholesale / 4010 retail) — sales reduction
       jLines.push({ journal_id: j.id, line_number: ln++, account_id: revenueId, description: `Revenue reduced — ${form.reason}`, debit: amount, credit: 0 })
 
       const refund = await creditRefund(original?.ref,customerId,amount,arId)
@@ -464,10 +482,10 @@ export default function CreditNote({ onNav }: Props) {
       await postingBatch.commit()
 
       const journalDesc = creditLegPosted
-        ? `Dr Revenue (4010) / Cr Cash/Bank (refund) — ${original?.ref} reversed`
+        ? `Dr Revenue (${revenueCode}) / Cr Cash/Bank (refund) — ${original?.ref} reversed`
         : hasInventory && (form.reason === 'Goods returned' || form.reason === 'Damaged goods received back')
-          ? `Dr Revenue (4010) / Cr AR (1050) + Dr Inventory / Cr COGS — Stock restored`
-          : `Dr Revenue (4010) / Cr AR (1050)`
+          ? `Dr Revenue (${revenueCode}) / Cr AR (1050) + Dr Inventory / Cr COGS — Stock restored`
+          : `Dr Revenue (${revenueCode}) / Cr AR (1050)`
 
       const toastMsg = creditLegPosted
         ? `${form.ref} posted · Cash refund of ${tzs(amount)} reversed from bank · ${journalDesc}`
@@ -484,7 +502,7 @@ export default function CreditNote({ onNav }: Props) {
   return (
     <VoucherPage title="Credit Note" icon="" subtitle="Credit customer — reduces outstanding balance or reverses sale" color="rgba(0,229,160,.12)"
       onPost={post} postLabel={posting ? 'Posting...' : 'Post Credit Note'}
-      journalNote="Dr Revenue (4010) · Cr AR (1050) · Optionally restores inventory & reverses COGS">
+      journalNote={`Dr Revenue (${revenueCode}) · Cr AR (1050) · Optionally restores inventory & reverses COGS`}>
 
       {/* ── HEADER CARD ──────────────────────── */}
       <div className="card" style={{ marginBottom: 16 }}>
@@ -596,7 +614,7 @@ export default function CreditNote({ onNav }: Props) {
               <button key={val} onClick={() => {
                 setForm(f => ({ ...f, creditType: val }))
                 if (val === 'full' && original) {
-                  const lines = original.lines.map(l => ({ ...l, selected: true, creditQty: l.origQty, amount: l.origQty * l.unitPrice }))
+                  const lines = original.lines.map(l => ({ ...l, selected: true, creditQty: l.origQty, amount: l.lineTotal }))
                   setOriginal({ ...original, lines })
                 }
               }} style={{ flex: 1, padding: '8px 12px', fontSize: 11, fontWeight: form.creditType === val ? 700 : 500, background: form.creditType === val ? 'var(--accent)' : 'var(--surface2)', color: form.creditType === val ? '#000' : 'var(--text3)', border: 'none', cursor: 'pointer', borderRight: val !== 'amount_only' ? '1px solid var(--border)' : 'none' }}>
