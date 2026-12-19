@@ -63,7 +63,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
   const [isEditMode, setIsEditMode] = useState(false)
   const [editVoucherData, setEditVoucherData] = useState<any>(null)
   const [appliedBundle, setAppliedBundle] = useState<Bundle | null>(null)
-  const { user } = useAuth()
+  const { user, can, isSuperAdmin } = useAuth()
   const userLoc = useUserLocation()
 
   // Customer
@@ -367,6 +367,14 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
       .eq('id', voucherId)
       .single()
     
+    // A posted sale is a finished record. Changing it rewrites its items,
+    // stock and money, so it needs the Edit Sales permission. The database
+    // enforces the same rule; this stops the form opening at all and says why.
+    if (voucher && voucher.status === 'posted' && !can('sales.edit') && !isSuperAdmin()) {
+      showToast(`${voucher.ref} is already posted. Changing a posted sale needs the Edit Sales permission. Ask a manager to correct it.`, 'error')
+      onClearEdit?.()
+      return
+    }
     if (voucher) {
       setIsEditMode(true)
       setEditVoucherData(voucher)
