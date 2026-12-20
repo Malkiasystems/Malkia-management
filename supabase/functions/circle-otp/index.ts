@@ -1,8 +1,9 @@
 // @ts-nocheck
-// circle-otp v1: one-time WhatsApp codes for Malkia Circle.
+// circle-otp: one-time WhatsApp codes for Malkia Circle.
 //
 // POST {action:"send", phone, purpose}
 //      purpose "join"    a new mother proving her number before an account exists
+//              "google"  a new Google member proving her number before profile creation
 //              "reset"   a member who forgot her password
 //              "verify"  a member who joined before codes existed (needs her login;
 //                        the code always goes to the number on her own profile)
@@ -18,9 +19,10 @@
 //
 // The code never reaches the WhatsApp Inbox: the log line says a code was sent, not what it was.
 // Every refusal comes back as a sentence a mother can read, with the real reason.
-import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "jsr:@supabase/supabase-js@2"
+import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.1.3"
 
+const googleKeys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"))
 const sb = createClient(Deno.env.get("SUPABASE_URL"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))
 const CORS = {
   "access-control-allow-origin": "*",
@@ -28,7 +30,7 @@ const CORS = {
   "access-control-allow-headers": "authorization, content-type, apikey, x-client-info",
 }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "content-type": "application/json" } })
-const PURPOSES = ["join", "reset", "verify"]
+const PURPOSES = ["join", "reset", "verify", "google"]
 
 // The approved login-code template, checking with the provider while our record says "waiting".
 async function loginCodeSid() {
@@ -80,6 +82,26 @@ Deno.serve(async (req) => {
   if (!PURPOSES.includes(purpose)) return json({ error: ISSUE_SAYS.bad_purpose, reason: "bad_purpose" }, 400)
 
   try {
+    let subject
+    if (purpose === "google") {
+      const { data: config, error } = await sb.rpc("circle_google_config")
+      if (error || !config?.client_id) return json({ error: "Google haipatikani kwa sasa.", reason: "not_ready" }, 503)
+      try {
+        const { payload } = await jwtVerify(String(b.credential || ""), googleKeys, {
+          issuer: ["accounts.google.com", "https://accounts.google.com"], audience: config.client_id,
+          algorithms: ["RS256"], requiredClaims: ["sub", "exp", "iat"],
+        })
+        if (!payload.sub || (payload.azp && payload.azp !== config.client_id)) throw new Error("invalid subject or presenter")
+        subject = payload.sub
+      } catch {
+        return json({ error: "Chagua akaunti yako ya Google tena.", reason: "google_auth" }, 401)
+      }
+      if (action === "status") {
+        const { data: linked, error } = await sb.rpc("circle_google_is_linked", { p_sub: subject })
+        if (error) return json({ error: "Imeshindikana kukagua akaunti. Jaribu tena." }, 503)
+        return json({ ok: true, linked, signup_ready: !!config.signup_ready || (!linked && !!(await loginCodeSid())) })
+      }
+    }
     let phone = String((b && b.phone) || "")
     if (purpose === "verify") {
       const me = await member(req.headers.get("authorization"))
@@ -91,10 +113,13 @@ Deno.serve(async (req) => {
       const sid = await loginCodeSid()
       if (!sid) return json({ error: "Huduma ya namba ya uthibitisho bado haijawa tayari. Jaribu tena baadaye.", reason: "not_ready" }, 503)
       const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim()
-      const { data: iss, error: issErr } = await sb.rpc("circle_otp_issue", { p_phone: phone, p_purpose: purpose, p_ip: ip })
+      const { data: iss, error: issErr } = subject
+        ? await sb.rpc("circle_google_otp_issue", { p_phone: phone, p_ip: ip, p_google_sub: subject })
+        : await sb.rpc("circle_otp_issue", { p_phone: phone, p_purpose: purpose, p_ip: ip })
       if (issErr) return json({ error: `Imeshindikana kuandaa namba ya uthibitisho: ${issErr.message}` }, 500)
       if (!iss || !iss.ok) {
         const reason = (iss && iss.reason) || "unknown"
+        if (subject && reason === "has_account") return json({ error: "Namba hii tayari ina akaunti. Ingia kwa simu, kisha unganisha Google kwenye Wasifu wangu.", reason }, 409)
         const say = reason === "wait" ? `Subiri sekunde ${iss.seconds} kisha uombe namba nyingine.` : (ISSUE_SAYS[reason] || `Imeshindikana (${reason}).`)
         return json({ error: say, reason, seconds: iss && iss.seconds }, reason === "wait" || reason === "too_many" ? 429 : 400)
       }
@@ -116,15 +141,15 @@ Deno.serve(async (req) => {
     if (action === "confirm") {
       const password = String((b && b.password) || "")
       // Checked first, so a short password does not waste one of her five tries.
-      if (purpose !== "verify" && password.length < 6) return json({ error: "Nenosiri liwe na herufi 6 au zaidi.", reason: "bad_password" }, 400)
-      const { data: chk, error: chkErr } = await sb.rpc("circle_otp_check", { p_phone: phone, p_purpose: purpose, p_code: String((b && b.code) || "") })
+      if (!subject && purpose !== "verify" && password.length < 6) return json({ error: "Nenosiri liwe na herufi 6 au zaidi.", reason: "bad_password" }, 400)
+      const { data: chk, error: chkErr } = await sb.rpc("circle_otp_check", { p_phone: phone, p_purpose: purpose, p_code: String((b && b.code) || ""), ...(subject ? { p_google_sub: subject } : {}) })
       if (chkErr) return json({ error: `Imeshindikana kuthibitisha: ${chkErr.message}` }, 500)
       if (!chk || !chk.ok) {
         const reason = (chk && chk.reason) || "unknown"
         const say = reason === "wrong" ? `Namba si sahihi. Umebakiza majaribio ${chk.left}.` : (CHECK_SAYS[reason] || `Imeshindikana (${reason}).`)
         return json({ error: say, reason, left: chk && chk.left }, 400)
       }
-      if (purpose === "verify") return json({ ok: true })
+      if (subject || purpose === "verify") return json({ ok: true })
 
       const { data: uid, error: uidErr } = await sb.rpc("circle_auth_uid_for_phone", { p_phone: chk.phone })
       if (uidErr) return json({ error: `Namba imethibitishwa lakini akaunti haikupatikana: ${uidErr.message}` }, 500)
