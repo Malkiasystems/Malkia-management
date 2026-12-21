@@ -1,6 +1,6 @@
 import MobileDisclosure from '../components/MobileDisclosure'
 import CustomerMatching from '../components/CustomerMatching'
-import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue, useId } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, useId } from 'react'
 import { useSalespeople } from '../lib/useSalespeople'
 import { supabase } from '../lib/supabase'
 import { useInvoicePreview } from '../lib/useInvoicePreview'
@@ -205,6 +205,11 @@ function rankBySearch<T extends { name?: string | null; company?: string | null 
   const starts = (r: T) => (r.company || r.name || '').toLowerCase().startsWith(q) || (r.name || '').toLowerCase().startsWith(q)
   return [...rows.filter(starts), ...rows.filter(r => !starts(r))]
 }
+
+// Where the reader was in the customer list when they opened a customer or a
+// form: which tab, how far down, and how many rows were painted. Module-level
+// so it outlives this page being rebuilt on the way back from another page.
+let listPlace: { tab: 'cash' | 'wholesale'; top: number; rows: number } | null = null
 
 export default function Customers({ onNav, onViewStatement, onReceipt, initialTab, onTabChange, openLedgerId, onLedgerChange, onCloseLedger }: {
   /** Set when one customer's card is shown on top of another screen (the sales
@@ -509,8 +514,37 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
 
   const showToast = (msg: string, type: 'success'|'error' = 'success') => { setToast(msg); setToastType(type) }
 
+  // ── Keep the reader's place in the list ──────────────────────────────────
+  // The list, a customer's profile and the edit form all share one scrolling
+  // area. Opening a customer from far down the list and coming back used to
+  // land at the top, so the place had to be found again by scrolling (Joe,
+  // 21 Dec 2026). Remember where the list was on the way out, start the
+  // profile at its top, and put the list back exactly there on return.
+  // The place lives outside the component (listPlace, top of this file) so it
+  // also survives the detour profile → Statement or Receipt → Back, which
+  // rebuilds this page. It records how many rows were painted too, because
+  // the list paints in batches and a spot 300 rows down does not exist until
+  // those rows are drawn.
+  const pageScroller = () => document.querySelector<HTMLElement>('.app-content-scroll')
+  const leaveList = () => {
+    if (view !== 'list') return            // only the list's own position is worth keeping
+    const el = pageScroller()
+    if (!el) return
+    listPlace = { tab, top: el.scrollTop, rows: windowSize }
+    el.scrollTop = 0
+  }
+  useLayoutEffect(() => {
+    if (view !== 'list' || loading || !listPlace) return
+    const place = listPlace
+    listPlace = null
+    if (place.tab !== tab) return
+    const el = pageScroller()
+    if (el) el.scrollTop = place.top
+  }, [view, loading])
+
   const [showMatching, setShowMatching] = useState(false)
   const openLedger = async (c: Customer) => {
+    leaveList()
     setSelected(c); setView('ledger'); setLoadingLedger(true)
     onLedgerChange?.(c.id)   // remember it, so returning from a receipt reopens this ledger
     // Fetch the customer row FRESH alongside the ledger. The list row passed
@@ -534,10 +568,12 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
 
   const openAdd = () => {
     setForm({ ...EMPTY_FORM, customer_type: tab === 'cash' ? 'cash' : 'wholesale', segment: tab === 'cash' ? 'Retail' : 'Corporate' })
+    leaveList()
     setSelected(null); setView('form')
   }
 
   const openEdit = (c: Customer) => {
+    leaveList()
     setSelected(c)
     // Always coerce legacy 'debtor' to 'wholesale' on the form so saving
     // an edited legacy row auto-migrates it. Avoids leaving 'debtor' in
@@ -818,8 +854,11 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   // totals, and select-all are unchanged, because a window that quietly
   // shrinks a bulk WhatsApp send would be a much worse bug than a slow list.
   const WINDOW_STEP = isMobile ? 48 : 120
-  const [windowSize, setWindowSize] = useState(WINDOW_STEP)
-  useEffect(() => { setWindowSize(WINDOW_STEP) }, [WINDOW_STEP, tab, deferredSearch, segFilter, spFilter, stageFilter, showPausedOnly, showHidden, overdueOnly])
+  // A remembered place (see leaveList) keeps its rows painted so the list can
+  // be put back where it was; otherwise every change of filter starts small.
+  const keptRows = () => (listPlace && listPlace.tab === tab ? Math.max(WINDOW_STEP, listPlace.rows) : WINDOW_STEP)
+  const [windowSize, setWindowSize] = useState(keptRows)
+  useEffect(() => { setWindowSize(keptRows()) }, [WINDOW_STEP, tab, deferredSearch, segFilter, spFilter, stageFilter, showPausedOnly, showHidden, overdueOnly])
   // ── Export (current filtered + sorted view) ────────────────────────────
   // Excel via the xlsx dependency; PDF via a print window (the browser's
   // "Save as PDF"), which needs no extra library and matches how invoices
