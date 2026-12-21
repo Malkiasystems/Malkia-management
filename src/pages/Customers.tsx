@@ -209,7 +209,7 @@ function rankBySearch<T extends { name?: string | null; company?: string | null 
 // Where the reader was in the customer list when they opened a customer or a
 // form: which tab, how far down, and how many rows were painted. Module-level
 // so it outlives this page being rebuilt on the way back from another page.
-let listPlace: { tab: 'cash' | 'wholesale'; top: number; rows: number } | null = null
+let listPlace: { tab: 'cash' | 'wholesale'; tops: number[]; rows: number } | null = null
 
 export default function Customers({ onNav, onViewStatement, onReceipt, initialTab, onTabChange, openLedgerId, onLedgerChange, onCloseLedger }: {
   /** Set when one customer's card is shown on top of another screen (the sales
@@ -525,21 +525,26 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   // rebuilds this page. It records how many rows were painted too, because
   // the list paints in batches and a spot 300 rows down does not exist until
   // those rows are drawn.
-  const pageScroller = () => document.querySelector<HTMLElement>('.app-content-scroll')
+  // Which element scrolls depends on the screen: on a computer it is the
+  // page itself (.page), on a phone it is the area around it. Both are
+  // remembered and both are put back, so neither layout is missed. (The
+  // first version watched only the outer area and did nothing on desktop.)
+  const pageScrollers = () => [
+    document.querySelector<HTMLElement>('.app-content-scroll .page'),
+    document.querySelector<HTMLElement>('.app-content-scroll'),
+  ]
   const leaveList = () => {
     if (view !== 'list') return            // only the list's own position is worth keeping
-    const el = pageScroller()
-    if (!el) return
-    listPlace = { tab, top: el.scrollTop, rows: windowSize }
-    el.scrollTop = 0
+    const els = pageScrollers()
+    listPlace = { tab, tops: els.map(el => el?.scrollTop ?? 0), rows: windowSize }
+    els.forEach(el => { if (el) el.scrollTop = 0 })
   }
   useLayoutEffect(() => {
     if (view !== 'list' || loading || !listPlace) return
     const place = listPlace
     listPlace = null
     if (place.tab !== tab) return
-    const el = pageScroller()
-    if (el) el.scrollTop = place.top
+    pageScrollers().forEach((el, i) => { if (el) el.scrollTop = place.tops[i] })
   }, [view, loading])
 
   const [showMatching, setShowMatching] = useState(false)
