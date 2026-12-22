@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { monthBounds, prorate, proratedGross } from './proration'
 import { exportPayroll, type PayrollExportLine } from './hrmExport'
 import Toast from '../../components/Toast'
+import { sendWhatsAppPayslip } from '../../lib/wa'
 import type { HRMProps } from './hrmTypes'
 import { computePayrollLine, DEFAULT_HR_SETTINGS } from './hrmTypes'
 
@@ -12,6 +13,9 @@ interface PayLine {
   gross: number; nssfEnabled: boolean; payeEnabled: boolean; sdlEnabled: boolean
   allowances: number; deductions: number; advanceDeduction: number; bonus: number; notes: string
   paye: number; nssfEe: number; nssfEr: number; sdl: number; net: number; band: string
+  // Payslip delivery, chosen before posting: the employee's WhatsApp number
+  // (blank = cannot be sent) and whether their slip goes out once posted.
+  whatsapp: string; sendSlip: boolean
 }
 
 export default function HRMPayroll({ onNav: _onNav, hrmMode = 'company', linkedEmployeeId, canManage }: HRMProps) {
@@ -25,6 +29,8 @@ export default function HRMPayroll({ onNav: _onNav, hrmMode = 'company', linkedE
   const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7))
   const [exporting, setExporting] = useState(false)
   const [posting, setPosting] = useState(false)
+  // Progress text while payslips go out after a posting ("Sending 3 of 8").
+  const [sendingSlips, setSendingSlips] = useState('')
   const [toast, setToast] = useState('')
   const [toastType, setToastType] = useState<'success' | 'error'>('success')
   const [settings, setSettings] = useState(DEFAULT_HR_SETTINGS)
@@ -109,6 +115,7 @@ export default function HRMPayroll({ onNav: _onNav, hrmMode = 'company', linkedE
         nssfEnabled: emp.nssf_enabled, payeEnabled: payeOn, sdlEnabled: sdlOn,
         allowances: 0, deductions: 0, advanceDeduction: advDed, bonus: 0, notes: '',
         paye: r.paye, nssfEe: r.nssfEe, nssfEr: r.nssfEr, sdl: r.sdl, net: r.net, band: r.band,
+        whatsapp: String(emp.whatsapp || '').trim(), sendSlip: !!String(emp.whatsapp || '').trim(),
       }
     })
     setLoadedPeriod(period)
@@ -151,6 +158,16 @@ export default function HRMPayroll({ onNav: _onNav, hrmMode = 'company', linkedE
     }
     if (previousRun && !window.confirm('Replace the posted payroll for ' + period +
       '? Its accounting entries will be reversed and the earlier payslips retained in history. Review any salaries or payslips already sent.')) return
+    // Payslips ticked in the table go out by WhatsApp straight after posting
+    // (Joe, 22 Dec 2026: December was posted and nobody pressed Send). A sent
+    // payslip cannot be recalled, so the names are confirmed first; Cancel
+    // here stops the posting too, so nothing is posted by surprise.
+    const toSend = lines.filter(l => l.sendSlip && l.whatsapp)
+    if (toSend.length && !window.confirm(
+      'Post payroll for ' + period + ' and send ' + toSend.length + ' payslip' + (toSend.length === 1 ? '' : 's') + ' by WhatsApp?\n\n' +
+      'Payslips go to: ' + toSend.map(l => l.name).join(', ') + '\n\n' +
+      'A payslip sent by WhatsApp cannot be taken back. To post without sending, press Cancel and untick the payslip boxes.')) return
+    const sendFor = new Map(toSend.map(l => [l.empId, l.name]))
     const payload = lines.map(l => ({
       employee_id: l.empId, gross: l.gross, paye: l.paye, nssf_ee: l.nssfEe, nssf_er: l.nssfEr,
       sdl: l.sdl, net_pay: l.net, advance_deduction: l.advanceDeduction, bonus: l.bonus || 0,
@@ -167,11 +184,43 @@ export default function HRMPayroll({ onNav: _onNav, hrmMode = 'company', linkedE
       setToast('Payroll ' + period + ' posted as ' + ref)
       setToastType('success')
       await load()
+      if (sendFor.size) await sendSlipsAfterPost(String(ref), sendFor)
     } catch (err) {
       setToast(err && typeof err === 'object' && 'message' in err ? String(err.message) : 'Could not confirm payroll posting. Recompute before retrying.')
       setToastType('error')
     } finally {
       setPosting(false)
+    }
+  }
+
+  // Sends the chosen payslips for the run that was just posted. The payroll is
+  // already safely posted by now, so a failure here never undoes it: the
+  // message says which slips did not go, and they can be resent from Payslips.
+  const sendSlipsAfterPost = async (ref: string, sendFor: Map<string, string>) => {
+    const { data: rows, error } = await supabase.from('hrm_payroll_lines')
+      .select('id, employee_id, run:hrm_payroll_runs!inner(period, status)')
+      .eq('run.period', period).eq('run.status', 'posted')
+    if (error || !rows?.length) {
+      setToast('Payroll posted as ' + ref + ', but the payslips could not be sent: ' + (error?.message || 'the posted payslips were not found') + '. Send them from the Payslips page.')
+      setToastType('error'); return
+    }
+    const wanted = rows.filter(r => sendFor.has(r.employee_id))
+    let ok = 0
+    const failed: string[] = []
+    for (const [i, row] of wanted.entries()) {
+      setSendingSlips('Sending payslip ' + (i + 1) + ' of ' + wanted.length + '...')
+      try { await sendWhatsAppPayslip(row.id); ok++ }
+      catch (err: any) { failed.push((sendFor.get(row.employee_id) || '?') + ' (' + (err?.message || 'unknown error') + ')') }
+    }
+    setSendingSlips('')
+    const missing = sendFor.size - wanted.length
+    if (failed.length || missing > 0) {
+      setToast('Payroll posted as ' + ref + '. ' + ok + ' payslip' + (ok === 1 ? '' : 's') + ' sent. Not sent: ' +
+        [...failed, ...(missing > 0 ? [missing + ' not found in the posted run'] : [])].join('; ') + '. Resend from the Payslips page.')
+      setToastType('error')
+    } else {
+      setToast('Payroll posted as ' + ref + '. ' + ok + ' payslip' + (ok === 1 ? '' : 's') + ' sent by WhatsApp.')
+      setToastType('success')
     }
   }
 
@@ -239,7 +288,7 @@ export default function HRMPayroll({ onNav: _onNav, hrmMode = 'company', linkedE
       <div className="page-header">
         <div>
           <div className="page-title">{isSelfMode ? 'My Payroll' : 'Payroll Run'}</div>
-          <div className="page-sub">{isSelfMode ? 'Your salary breakdown' : `TRA 2024 PAYE bands · NSSF optional per employee · SDL ${settings.sdl_rate}% · Posting records salaries and deductions. Bank payments and WhatsApp delivery are separate.`}</div>
+          <div className="page-sub">{isSelfMode ? 'Your salary breakdown' : `TRA 2024 PAYE bands · NSSF optional per employee · SDL ${settings.sdl_rate}% · Posting records salaries and deductions, then sends the payslips ticked below by WhatsApp. Bank payments are separate.`}</div>
         </div>
         <div className="page-actions">
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 6, padding: '4px 10px', fontSize: 11 }}>
@@ -253,7 +302,7 @@ export default function HRMPayroll({ onNav: _onNav, hrmMode = 'company', linkedE
             {previousRun && loadedPeriod === period && <button className="btn btn-ghost btn-sm" disabled={loading || posting || exporting}
               onClick={() => downloadRegister('posted')}>Export posted (.xlsx)</button>}
           </>}
-          {canManage && <button className="btn btn-primary btn-sm" onClick={postPayroll} disabled={posting || exporting || loading || loadedPeriod !== period || !lines.length}>{posting ? 'Posting...' : 'Post Journal'}</button>}
+          {canManage && <button className="btn btn-primary btn-sm" onClick={postPayroll} disabled={posting || exporting || loading || loadedPeriod !== period || !lines.length}>{sendingSlips || (posting ? 'Posting...' : (lines.some(l => l.sendSlip && l.whatsapp) ? 'Post & Send Payslips' : 'Post Journal'))}</button>}
         </div>
       </div>
 
@@ -305,6 +354,17 @@ export default function HRMPayroll({ onNav: _onNav, hrmMode = 'company', linkedE
                 <th style={{ padding: '10px 14px', textAlign: 'right', fontSize: 10, color: '#a78bfa' }}>Er NSSF</th>
                 <th style={{ padding: '10px 14px', textAlign: 'right', fontSize: 10, color: '#a78bfa' }}>SDL</th>
                 <th style={{ padding: '10px 14px', textAlign: 'center', fontSize: 10, color: 'var(--text3)' }}>BAND</th>
+                {!isSelfMode && canManage && (
+                  <th style={{ padding: '10px 14px', textAlign: 'center', fontSize: 10, color: '#16a34a', whiteSpace: 'nowrap' }}
+                    title="Tick who gets their payslip by WhatsApp when this payroll is posted">
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                      <input type="checkbox" disabled={posting}
+                        checked={lines.some(l => l.whatsapp) && lines.filter(l => l.whatsapp).every(l => l.sendSlip)}
+                        onChange={e => setLines(lines.map(l => ({ ...l, sendSlip: e.target.checked && !!l.whatsapp })))} />
+                      SEND PAYSLIP
+                    </label>
+                  </th>
+                )}
               </tr></thead>
               <tbody>
                 {displayLines.map((l, i) => (
@@ -338,6 +398,15 @@ export default function HRMPayroll({ onNav: _onNav, hrmMode = 'company', linkedE
                     <td className="td-right td-mono" style={{ padding: '10px 14px', color: l.nssfEr > 0 ? '#a78bfa' : 'var(--text3)' }}>{l.nssfEr > 0 ? fmt(l.nssfEr) : '---'}</td>
                     <td className="td-right td-mono" style={{ padding: '10px 14px', color: '#a78bfa' }}>{fmt(l.sdl)}</td>
                     <td style={{ padding: '10px 14px', textAlign: 'center' }}><span style={{ fontSize: 10, background: `${bandColor(l.band)}22`, color: bandColor(l.band), padding: '2px 8px', borderRadius: 4 }}>{l.band}</span></td>
+                    {!isSelfMode && canManage && (
+                      <td style={{ padding: '10px 14px', textAlign: 'center' }}>
+                        {l.whatsapp
+                          ? <input type="checkbox" disabled={posting} checked={l.sendSlip} aria-label={`Send ${l.name}'s payslip by WhatsApp`}
+                              title={`Send to ${l.whatsapp} when posted`}
+                              onChange={e => { const nl = [...lines]; nl[i] = { ...nl[i], sendSlip: e.target.checked }; setLines(nl) }} />
+                          : <span style={{ fontSize: 10, color: 'var(--text3)' }} title="Add a WhatsApp number on the employee record to send payslips">No number</span>}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -354,6 +423,7 @@ export default function HRMPayroll({ onNav: _onNav, hrmMode = 'company', linkedE
                   <td className="td-right td-mono" style={{ padding: '10px 14px', fontWeight: 800, color: '#a78bfa' }}>{fmt(totals.nssfEr)}</td>
                   <td className="td-right td-mono" style={{ padding: '10px 14px', fontWeight: 800, color: '#a78bfa' }}>{fmt(totals.sdl)}</td>
                   <td></td>
+                  {canManage && <td style={{ padding: '10px 14px', textAlign: 'center', fontSize: 10, color: 'var(--text3)', whiteSpace: 'nowrap' }}>{lines.filter(l => l.sendSlip && l.whatsapp).length} of {lines.length}</td>}
                 </tr>
               </tfoot>
               )}

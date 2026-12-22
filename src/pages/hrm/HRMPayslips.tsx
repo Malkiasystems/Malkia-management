@@ -97,6 +97,9 @@ export default function HRMPayslips({ onNav, hrmMode = 'company', linkedEmployee
   const [leaveByEmp, setLeaveByEmp] = useState<Record<string, any>>({})
   const [waStatus, setWaStatus] = useState<Record<string, { status: string; error: string | null }>>({})
   const [sending, setSending] = useState<string | null>(null)
+  // Payslips ticked for "Send Selected". Cleared when the month changes.
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  useEffect(() => { setPicked(new Set()) }, [period])
   // Notes draft state — a tiny edit buffer keyed by line.id.
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>({})
   const [savingNote, setSavingNote] = useState<string | null>(null)
@@ -621,20 +624,28 @@ export default function HRMPayslips({ onNav, hrmMode = 'company', linkedEmployee
     setSending(null)
   }
 
-  const sendAll = async () => {
-    const withWa = lines.filter(l => l.employee?.whatsapp)
-    const without = lines.filter(l => !l.employee?.whatsapp)
-    if (withWa.length === 0) { setToast('No employee in this run has a WhatsApp number'); setToastType('error'); return }
+  // One sender for both buttons: "Send All" passes every slip, "Send Selected"
+  // passes only the ticked ones.
+  const sendAll = () => sendMany(lines, 'all')
+  const sendPicked = () => sendMany(lines.filter(l => picked.has(l.id)), 'picked')
+  const sendMany = async (chosen: PayslipData[], mode: 'all' | 'picked') => {
+    const withWa = chosen.filter(l => l.employee?.whatsapp)
+    const without = chosen.filter(l => !l.employee?.whatsapp)
+    if (withWa.length === 0) { setToast(mode === 'all' ? 'No employee in this run has a WhatsApp number' : 'Tick at least one payslip to send'); setToastType('error'); return }
+    const again = withWa.filter(l => l.payslip_sent)
     const msg = `Send ${withWa.length} payslip${withWa.length === 1 ? '' : 's'} for ${period} by WhatsApp?` +
+      (mode === 'picked' ? `\n\nTo: ${withWa.map(l => l.employee?.full_name).join(', ')}` : '') +
+      (again.length ? `\n\nAlready sent before (will be sent again): ${again.map(l => l.employee?.full_name).join(', ')}` : '') +
       (without.length ? `\n\nNo WhatsApp number (will be skipped): ${without.map(l => l.employee?.full_name).join(', ')}` : '')
     if (!window.confirm(msg)) return
-    setSending('all')
+    setSending(mode)
     let ok = 0
     const failed: string[] = []
     for (const slip of withWa) {
       try { await sendWhatsAppPayslip(slip.id); ok++ } catch { failed.push(slip.employee?.full_name || '?') }
     }
     setSending(null)
+    if (mode === 'picked') setPicked(new Set())
     await load()
     const parts = [`${ok} sent`]
     if (failed.length) parts.push(`${failed.length} failed (${failed.join(', ')})`)
@@ -663,6 +674,12 @@ export default function HRMPayslips({ onNav, hrmMode = 'company', linkedEmployee
           {!isSelfMode && (
             <button className="btn btn-ghost btn-sm" onClick={() => onNav('hrm-payslip-template')} title="Configure logo, colors, footer, toggles">
               Template
+            </button>
+          )}
+          {!loading && picked.size > 0 && !isSelfMode && (
+            <button className="btn btn-ghost btn-sm" onClick={sendPicked} disabled={sending !== null} title="Send only the ticked payslips to those employees' own WhatsApp numbers"
+              style={{ color: '#16a34a', borderColor: '#22c55e55' }}>
+              {sending === 'picked' ? 'Sending…' : `Send Selected (${picked.size})`}
             </button>
           )}
           {!loading && lines.length > 0 && !isSelfMode && (
@@ -707,9 +724,18 @@ export default function HRMPayslips({ onNav, hrmMode = 'company', linkedEmployee
             return (
               <div key={l.id} className="card" style={{ borderTop: `3px solid ${color}` }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                  <div>
-                    <div style={{ fontWeight: 800 }}>{emp?.full_name}</div>
-                    <div style={{ fontSize: 10, color: 'var(--text3)' }}>{emp?.emp_code} · {emp?.job_title} · {period}</div>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 9, minWidth: 0 }}>
+                    {!isSelfMode && (
+                      <input type="checkbox" style={{ marginTop: 3, flexShrink: 0 }}
+                        checked={picked.has(l.id)} disabled={sending !== null || !emp?.whatsapp}
+                        aria-label={`Select ${emp?.full_name}'s payslip to send by WhatsApp`}
+                        title={emp?.whatsapp ? 'Tick to include in Send Selected' : 'No WhatsApp number on this employee record'}
+                        onChange={e => setPicked(prev => { const n = new Set(prev); if (e.target.checked) n.add(l.id); else n.delete(l.id); return n })} />
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 800 }}>{emp?.full_name}</div>
+                      <div style={{ fontSize: 10, color: 'var(--text3)' }}>{emp?.emp_code} · {emp?.job_title} · {period}</div>
+                    </div>
                   </div>
                   {(() => {
                     const ws = l.payslip_wa_message_id ? waStatus[l.payslip_wa_message_id] : undefined
