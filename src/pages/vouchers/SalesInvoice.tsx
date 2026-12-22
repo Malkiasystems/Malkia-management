@@ -446,6 +446,7 @@ export default function SalesInvoice({ onNav, editVoucherId, onClearEdit }: Prop
       .in('customer_type', ['wholesale', 'debtor'])
       .eq('is_active', true)
       .eq('is_hidden', false)
+      .eq('approval_status', 'approved')   // not yet approved by the super admin = not usable
       .order('name')
       .then(({ data }) => { if (data) setAllCustomers(data) })
   }

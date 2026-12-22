@@ -156,6 +156,7 @@ export default function CustomerReceiptBatchInner({
         .or('customer_type.in.(wholesale,debtor),balance.gt.0')
         .eq('is_active', true)
         .eq('is_hidden', false)
+        .eq('approval_status', 'approved')
         .order('name')
       if (!cancelled && data) setContacts(data as Debtor[])
       setContactsLoading(false)

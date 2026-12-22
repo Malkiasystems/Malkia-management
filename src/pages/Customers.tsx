@@ -244,7 +244,11 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   // or the matching customers.create / edit / delete permission). Cash walk-in
   // contacts stay open to all staff. The database enforces this too (migration
   // 012) — this is the UI half.
-  const { isSuperAdmin, can } = useAuth()
+  const { isSuperAdmin, can, user } = useAuth()
+  // Wholesale customer approval (22 Dec 2026): a wholesale customer added by
+  // anyone else waits as "pending" until the super admin approves it. This is
+  // the named super admin on the user record, the same test the database uses.
+  const isApprover = user?.is_super_admin === true
   const isSuper = isSuperAdmin()
   const canCreateCustomers = isSuper || can('customers.create')
   const canEditCustomers   = isSuper || can('customers.edit')
@@ -264,6 +268,16 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   // active roster stays tidy.
   const [showHidden, setShowHidden] = useState(false)
   const [loading, setLoading] = useState(true)
+  // Pending approval: how many are waiting (any tab), the "show only those"
+  // filter, and which one is being approved or rejected right now.
+  const [pendingTotal, setPendingTotal] = useState(0)
+  const [pendingOnly, setPendingOnly] = useState(false)
+  const [deciding, setDeciding] = useState<string | null>(null)
+  const countPending = useCallback(async () => {
+    const { count, error } = await supabase.from('customers')
+      .select('id', { count: 'exact', head: true }).eq('approval_status', 'pending').eq('is_active', true)
+    if (!error) setPendingTotal(count || 0)
+  }, [])
   const [toast, setToast] = useState('')
   const [toastType, setToastType] = useState<'success'|'error'>('success')
 
@@ -395,6 +409,8 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
 
 
   useEffect(() => { load() }, [tab])
+  useEffect(() => { countPending() }, [countPending])
+  useEffect(() => { if (pendingTotal === 0) setPendingOnly(false) }, [pendingTotal])
 
   // If we left this page to take a receipt (or view a statement) while a
   // customer's ledger was open, reopen that ledger when we come back, so Back
@@ -658,13 +674,39 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
         if (error) throw new Error(error.message)
         showToast(`${displayName} updated`)
       } else {
-        const { error } = await supabase.from('customers').insert(payload)
+        const { data: made, error } = await supabase.from('customers').insert(payload).select('approval_status').single()
         if (error) throw new Error(error.message)
-        showToast(`${displayName} added — ${customerNumber}`)
+        showToast((made as any)?.approval_status === 'pending'
+          ? `${displayName} saved as ${customerNumber}. Waiting for approval: it cannot be invoiced or sold to until the super admin approves it.`
+          : `${displayName} added — ${customerNumber}`)
       }
-      setView('list'); invalidateCustomerCache(); load({ force: true })
+      setView('list'); invalidateCustomerCache(); load({ force: true }); countPending()
     } catch (err: any) { showToast(err.message || 'Save failed', 'error') }
     finally { setSaving(false) }
+  }
+
+  // ── Approve / reject a pending wholesale customer (super admin only) ──
+  // The database makes the decision (decide_customer_approval) and refuses
+  // anyone else, so these buttons are a convenience, not the lock.
+  const decideApproval = async (c: Customer, approve: boolean) => {
+    const label = c.company || c.name
+    let note: string | null = null
+    if (approve) {
+      if (!window.confirm(`Approve ${label} as a wholesale customer? They can be invoiced and sold to straight away.`)) return
+    } else {
+      note = window.prompt(`Reject ${label}? Give the reason. The record is removed from the customer list and cannot be used.`)
+      if (note === null) return
+      if (!note.trim()) { showToast('A reason is needed to reject a customer', 'error'); return }
+    }
+    setDeciding(c.id)
+    try {
+      const { error } = await supabase.rpc('decide_customer_approval', { p_customer: c.id, p_approve: approve, p_note: note })
+      if (error) throw new Error(error.message)
+      showToast(approve ? `${label} approved` : `${label} rejected`)
+      setSelected(null); setView('list'); onLedgerChange?.(null); setRestored(false)
+      invalidateCustomerCache(); load({ force: true }); countPending()
+    } catch (err: any) { showToast(err.message || 'Could not save the decision', 'error') }
+    finally { setDeciding(null) }
   }
 
   // ── Hide / unhide a wholesale contact ────────────────────────────────
@@ -764,6 +806,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
       // On the wholesale tab, hide soft-hidden contacts unless the toggle
       // is on. The cash tab ignores this flag (no hide UI on cash side).
       if (tab === 'wholesale' && !showHidden && c.is_hidden) return false
+      if (tab === 'wholesale' && pendingOnly && (c as any).approval_status !== 'pending') return false
       if (segFilter !== 'all' && c.segment !== segFilter.toLowerCase()) return false
       if (tab === 'wholesale' && spFilter !== 'all') {
         const sp = (c as any).assigned_salesperson_id || null
@@ -777,7 +820,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
       }
       return true
     })
-  }, [customers, tab, showHidden, segFilter, spFilter, deferredSearch, stageFilter, showPausedOnly, overdueOnly, pastDue])
+  }, [customers, tab, showHidden, segFilter, spFilter, deferredSearch, stageFilter, showPausedOnly, overdueOnly, pastDue, pendingOnly])
 
   // ── Sort wiring ────────────────────────────────────────────────────────
   // Uses useTableSort: click to sort, shift-click for multi-column.
@@ -863,7 +906,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   // be put back where it was; otherwise every change of filter starts small.
   const keptRows = () => (listPlace && listPlace.tab === tab ? Math.max(WINDOW_STEP, listPlace.rows) : WINDOW_STEP)
   const [windowSize, setWindowSize] = useState(keptRows)
-  useEffect(() => { setWindowSize(keptRows()) }, [WINDOW_STEP, tab, deferredSearch, segFilter, spFilter, stageFilter, showPausedOnly, showHidden, overdueOnly])
+  useEffect(() => { setWindowSize(keptRows()) }, [WINDOW_STEP, tab, deferredSearch, segFilter, spFilter, stageFilter, showPausedOnly, showHidden, overdueOnly, pendingOnly])
   // ── Export (current filtered + sorted view) ────────────────────────────
   // Excel via the xlsx dependency; PDF via a print window (the browser's
   // "Save as PDF"), which needs no extra library and matches how invoices
@@ -960,6 +1003,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
 
   // ── LEDGER VIEW ─────────────────────────────────────────────────────────
   if (view === 'ledger' && selected) {
+    const selectedPending = (selected as any).approval_status === 'pending'
     const rows = ledgerSorted
     const creditUsedPct = selected.credit_limit > 0 ? Math.min(100, Math.round((selected.balance / selected.credit_limit) * 100)) : 0
 
@@ -1020,7 +1064,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                 View Statement
               </button>
             )}
-            {onReceipt && (selected.balance || 0) > 0 && (
+            {onReceipt && (selected.balance || 0) > 0 && !selectedPending && (
               <button className="btn btn-primary btn-sm" style={{ display:'flex',alignItems:'center',gap:6 }}
                 onClick={() => onReceipt(selected.id)} title="Record a receipt against this balance">
                 <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
@@ -1029,10 +1073,12 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                 Receipt
               </button>
             )}
+            {!selectedPending && (
             <button type="button" className="btn btn-ghost btn-sm" style={{ display:'flex',alignItems:'center',gap:6,color:'#17884c' }}
               onClick={() => setWaCustomer(selected)}>
               <Ic n="wa" s={13} /> WhatsApp
             </button>
+            )}
             {selected.customer_type === 'wholesale' && (selected.balance || 0) > 0 && (
               <button className="btn btn-ghost btn-sm" onClick={sendReminderShortcut}
                 style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--yellow)' }}
@@ -1059,6 +1105,37 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
         {/* Credit hold banner (migration 056). Shows when a customer is held;
             a super admin releases it here, which is the only way to unblock
             invoicing for this customer. */}
+        {selectedPending && (
+          <div className="card" style={{ marginBottom: 14, padding: '14px 16px', border: '1px solid #f59e0b66', background: '#f59e0b12', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+            <svg width="20" height="20" fill="none" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}>
+              <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+            </svg>
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <div style={{ fontWeight: 800, fontSize: 13 }}>Waiting for approval</div>
+              <div style={{ fontSize: 12, color: 'var(--text2, var(--text3))', marginTop: 2 }}>
+                {isApprover
+                  ? 'Check the details below, then approve or reject. Until you approve, nobody can invoice, sell to, take a receipt from or message this customer.'
+                  : 'This customer cannot be invoiced, sold to, receipted or messaged until the super admin approves it.'}
+                {(selected as any).approval_requested_at && <span style={{ color: 'var(--text3)' }}> Added {new Date((selected as any).approval_requested_at).toLocaleString()}.</span>}
+              </div>
+            </div>
+            {isApprover && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-primary btn-sm" disabled={deciding !== null} onClick={() => decideApproval(selected, true)}
+                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                  {deciding === selected.id ? 'Saving…' : 'Approve'}
+                </button>
+                <button className="btn btn-ghost btn-sm" disabled={deciding !== null} onClick={() => decideApproval(selected, false)}
+                  style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--red)' }}>
+                  <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  Reject
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {selected.credit_hold && (
           <div style={{ marginBottom:16, padding:'14px 18px', background:'rgba(239,68,68,.10)', border:'1px solid var(--red)', borderRadius:12, display:'flex', alignItems:'center', justifyContent:'space-between', gap:16 }}>
             <div>
@@ -1497,6 +1574,21 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
         )}
       </div>
 
+      {pendingTotal > 0 && (
+        <div className="card" style={{ marginBottom: 14, padding: '10px 14px', border: '1px solid #f59e0b66', background: '#f59e0b12', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <svg width="18" height="18" fill="none" stroke="#f59e0b" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" style={{ flexShrink: 0 }}>
+            <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
+          </svg>
+          <div style={{ flex: 1, minWidth: 200, fontSize: 12.5 }}>
+            <strong>{pendingTotal} wholesale customer{pendingTotal === 1 ? '' : 's'} waiting for {isApprover ? 'your approval' : 'approval'}.</strong>{' '}
+            <span style={{ color: 'var(--text3)' }}>{isApprover ? 'Open each one to approve or reject.' : 'They cannot be used until the super admin approves them.'}</span>
+          </div>
+          <button className="btn btn-ghost btn-sm" onClick={() => { if (tab !== 'wholesale') setTab('wholesale'); setPendingOnly(p => tab !== 'wholesale' ? true : !p) }}>
+            {pendingOnly && tab === 'wholesale' ? 'Show all customers' : (isApprover ? 'Review them' : 'Show them')}
+          </button>
+        </div>
+      )}
+
       {!isMobile && accountSummary}
 
       {/* Tabs */}
@@ -1705,7 +1797,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                                   <button type="button" className="btn btn-ghost" onClick={() => openLedger(c)}>
                                     <Ic n={wholesale ? 'ledger' : 'user'} /> {wholesale ? 'Ledger' : 'Profile'}
                                   </button>
-                                  {c.whatsapp && (
+                                  {c.whatsapp && (c as any).approval_status !== 'pending' && (
                                     <button type="button" className="btn btn-ghost customer-whatsapp" onClick={() => setWaCustomer(c)}>
                                       <Ic n="wa" s={14} /> WhatsApp
                                     </button>
@@ -1720,6 +1812,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                                     <div className="customer-card-more-content">
                                       <dl className="customer-card-facts">
                                         {contact && contact !== name && <div><dt>{wholesale ? 'Contact person' : 'Company'}</dt><dd>{contact}</dd></div>}
+                                        {(c as any).approval_status === 'pending' && wholesale && <div><dt>Status</dt><dd style={{ color: '#f59e0b', fontWeight: 700 }}>Pending approval</dd></div>}
                                         {c.is_hidden && wholesale && <div><dt>Status</dt><dd>Hidden</dd></div>}
                                         {c.stage_paused && !wholesale && <div><dt>Status</dt><dd>Paused</dd></div>}
                                         {c.segment && <div><dt>Segment</dt><dd>{c.segment}</dd></div>}
@@ -1808,6 +1901,9 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                           {tab==='cash' && c.stage_paused && (
                             <span title="Profile paused — sensitive exit" style={{ fontSize:9,padding:'1px 5px',borderRadius:3,background:'rgba(255,71,87,.12)',color:'var(--red)',fontWeight:700 }}>PAUSED</span>
                           )}
+                          {tab==='wholesale' && (c as any).approval_status === 'pending' && (
+                            <span title="Waiting for the super admin's approval. Cannot be invoiced or sold to yet." style={{ fontSize:9,padding:'1px 5px',borderRadius:3,background:'rgba(245,158,11,.14)',color:'#f59e0b',fontWeight:700,whiteSpace:'nowrap' }}>PENDING APPROVAL</span>
+                          )}
                           {tab==='wholesale' && c.is_hidden && (
                             <span title="Hidden from pickers — still appears in reports" style={{ fontSize:9,padding:'1px 5px',borderRadius:3,background:'rgba(255,211,42,.12)',color:'var(--yellow,#f59e0b)',fontWeight:700 }}>HIDDEN</span>
                           )}
@@ -1834,7 +1930,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                       {tab==='cash' && <td className="td-right td-mono" style={{ fontSize:11,color:'var(--yellow)' }}>{(c.crown_points||0).toLocaleString()}</td>}
                       <td onClick={e => e.stopPropagation()}>
                         <div style={{ display: 'flex', gap: 6 }}>
-                          {c.whatsapp && (
+                          {c.whatsapp && (c as any).approval_status !== 'pending' && (
                             <button
                               onClick={() => setWaCustomer(c)}
                               title="Send via WhatsApp"

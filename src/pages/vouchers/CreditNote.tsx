@@ -227,7 +227,7 @@ export default function CreditNote({ onNav }: Props) {
   const searchCust = async (val: string) => {
     setManualCustomer(val)
     if (val.length < 2) { setCustResults([]); setShowDrop(false); return }
-    const { data } = await supabase.from('customers').select('id, name, balance, customer_type').or(`name.ilike.%${val}%`).limit(6)
+    const { data } = await supabase.from('customers').select('id, name, balance, customer_type').eq('approval_status', 'approved').or(`name.ilike.%${val}%`).limit(6)
     if (data && data.length > 0) { setCustResults(data); setShowDrop(true) }
     setSelectedCust(null)
   }

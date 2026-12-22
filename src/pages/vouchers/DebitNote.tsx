@@ -31,7 +31,7 @@ export default function DebitNote({ onNav }: Props) {
     setSelectedCust(null)
     set('customer', val)
     if (val.length < 2) { setCustResults([]); setShowDrop(false); return }
-    const { data } = await supabase.from('customers').select('id, name, balance').or(`name.ilike.%${val}%`).limit(6)
+    const { data } = await supabase.from('customers').select('id, name, balance').eq('approval_status', 'approved').or(`name.ilike.%${val}%`).limit(6)
     if (data && data.length > 0) { setCustResults(data); setShowDrop(true) }
   }
 

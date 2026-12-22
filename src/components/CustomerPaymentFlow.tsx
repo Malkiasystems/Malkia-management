@@ -90,6 +90,7 @@ export function CustomerPaymentFlow({
         .or('customer_type.in.(wholesale,debtor),balance.gt.0')
         .eq('is_active', true)
         .eq('is_hidden', false)
+        .eq('approval_status', 'approved')
         .order('name')
       if (!cancelled && data) setAllDebtors(data)
     }

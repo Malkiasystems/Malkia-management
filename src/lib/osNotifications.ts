@@ -11,7 +11,7 @@ import { supabase } from './supabase'
    To add a new kind of notice: add a branch in os_notifications() in the
    database, then a row in OS_KIND_META below. Nothing else changes. */
 
-export type OsKind = 'circle_question' | 'expert_application' | 'review' | 'approval' | 'payment_hold'
+export type OsKind = 'circle_question' | 'expert_application' | 'review' | 'approval' | 'payment_hold' | 'customer_approval'
 
 export interface OsNotification {
   key: string
@@ -49,6 +49,11 @@ export const OS_KIND_META: Record<string, { label: string; icon: string; tint: s
     label: 'Approvals waiting for my decision',
     icon: 'M9 11l3 3L22 4 M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
     tint: '#3d8bff',
+  },
+  customer_approval: {
+    label: 'Wholesale customers waiting for my approval',
+    icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M19 8v6 M22 11h-6',
+    tint: '#f59e0b',
   },
   payment_hold: {
     label: 'Payments waiting for approval',

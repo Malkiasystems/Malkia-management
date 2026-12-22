@@ -518,7 +518,7 @@ export default function CashSale({ editVoucherId, onClearEdit, onNav }: Props) {
     setWaInput(val)
     const cleaned = val.replace(/[\s+\-()]/g, '')
     if (cleaned.length < 3) { setCustResults([]); setShowDropdown(false); setSelectedCust(null); return }
-    const { data } = await supabase.from('customers').select('*').or(`whatsapp.ilike.%${cleaned}%,name.ilike.%${val}%`).limit(6)
+    const { data } = await supabase.from('customers').select('*').eq('approval_status', 'approved').or(`whatsapp.ilike.%${cleaned}%,name.ilike.%${val}%`).limit(6)
     if (data && data.length > 0) { setCustResults(data); setShowDropdown(true) }
     else { setCustResults([]); setShowDropdown(false) }
     setSelectedCust(null)

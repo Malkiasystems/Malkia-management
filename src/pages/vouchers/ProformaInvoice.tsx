@@ -288,7 +288,7 @@ export default function ProformaInvoice({ onNav, editVoucherId, onClearEdit }: P
     set('customer', val); setSelectedCust(null)
     if (val.length < 1) { setCustResults([]); setShowDrop(false); return }
     const { data } = await supabase.from('customers')
-      .select('*').eq('is_active', true)
+      .select('*').eq('is_active', true).eq('approval_status', 'approved')
       .or(`name.ilike.%${val}%,company.ilike.%${val}%,contact_person.ilike.%${val}%,customer_number.ilike.%${val}%`)
       .order('name').limit(8)
     setCustResults(data || [])
