@@ -1,4 +1,5 @@
 import { useIsMobile } from '../lib/useIsMobile'
+import { businessTypeLabel } from '../lib/customerClassification'
 import { salesOnly } from '../lib/serviceLines'
 import { CompactRecordRow, CompactRecordTable } from '../components/CompactRecordTable'
 import MobileDisclosure from '../components/MobileDisclosure'
@@ -73,7 +74,7 @@ interface Sale {
   id: string; ref: string; description: string; total_amount: number; subtotal: number
   payment_method: string; posting_date: string; status: string; type: string
   customer_id: string | null; posted_by: string | null; salesperson_id: string | null
-  customers: { customer_type?: string | null; id: string; name: string; whatsapp: string; segment: string; crown_points: number; code?: string | null } | null
+  customers: { customer_type?: string | null; id: string; name: string; whatsapp: string; segment: string; business_type?: string | null; crown_points: number; code?: string | null } | null
   voucher_lines: VoucherLine[]
 }
 interface ProductRow {
@@ -342,7 +343,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
       const { data, error } = await supabase
         .from('vouchers')
         .select(`id, ref, created_at, posted_at, description, total_amount, delivery_fee, subtotal, payment_method, posting_date, status, type, customer_id, posted_by, salesperson_id,
-          customers(id, name, whatsapp, segment, crown_points, customer_type, code),
+          customers(id, name, whatsapp, segment, business_type, crown_points, customer_type, code),
           voucher_lines(id, product_id, qty, unit_price, unit_cost, total, products(id, name, sku, category, units_per_carton))`)
         .in('type', ['cash_sale', 'sales_invoice'])
         .eq('status', 'posted')
@@ -781,7 +782,12 @@ export default function SalesRegister({ onEdit }: Props = {}) {
           customerId: key,
           name: s.customers?.name || s.description || 'Walk-in',
           whatsapp: s.customers?.whatsapp || '',
-          segment: s.customers?.segment || (regIsWholesale(s) ? 'Wholesale' : 'Retail'),
+          // Wholesale customers are grouped by business type (baby shop,
+          // pharmacy...) once classified; until then they show as "Wholesale,
+          // type not set" so the gap is visible. Retail keeps its segment.
+          segment: regIsWholesale(s)
+            ? (businessTypeLabel(s.customers?.business_type) || 'Wholesale, type not set')
+            : (s.customers?.segment || 'Retail'),
           txCount: 0, unitsSold: 0, revenue: 0, cashRevenue: 0, creditRevenue: 0,
           margin: 0, marginPct: 0, lastPurchase: '', crownPoints: s.customers?.crown_points || 0,
           isGuest: s.customers?.code === 'WALKIN',
@@ -1007,7 +1013,7 @@ export default function SalesRegister({ onEdit }: Props = {}) {
           const { data, error } = await supabase
             .from('vouchers')
             .select(`id, ref, created_at, posted_at, description, total_amount, delivery_fee, subtotal, payment_method, posting_date, status, type, customer_id, posted_by, salesperson_id,
-              customers(id, name, whatsapp, segment, crown_points, customer_type, code),
+              customers(id, name, whatsapp, segment, business_type, crown_points, customer_type, code),
               voucher_lines(id, product_id, qty, unit_price, unit_cost, total, products(id, name, sku, category, units_per_carton))`)
             .in('type', ['cash_sale', 'sales_invoice'])
             .eq('status', 'posted')
@@ -1112,9 +1118,9 @@ export default function SalesRegister({ onEdit }: Props = {}) {
           {/* Segment roll-up */}
           {segmentRows.length > 1 && (
             <div className="card" style={{ marginBottom: 20 }}>
-              <div className="card-header"><div className="card-title">By Segment</div><div className="card-sub">Revenue breakdown across customer segments</div></div>
+              <div className="card-header"><div className="card-title">By Customer Type</div><div className="card-sub">Revenue by wholesale business type and retail segment</div></div>
               <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(segmentRows.length, 5)}, 1fr)`, gap: 12, marginTop: 12 }}>
-                {segmentRows.slice(0, 5).map((s, i) => {
+                {segmentRows.map((s, i) => {
                   const pct = totalRevenue > 0 ? Math.round((s.revenue / totalRevenue) * 100) : 0
                   return (
                     <div key={i} style={{ background: 'var(--surface2)', border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: 12 }}>

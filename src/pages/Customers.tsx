@@ -1,4 +1,7 @@
 import MobileDisclosure from '../components/MobileDisclosure'
+import { BUSINESS_TYPES, REGIONS, DAR_AREAS, DAR, businessTypeLabel } from '../lib/customerClassification'
+import BusinessTypeSummary from './customers/BusinessTypeSummary'
+import WholesaleClassify from './customers/WholesaleClassify'
 import CustomerMatching from '../components/CustomerMatching'
 import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useDeferredValue, useId } from 'react'
 import { useSalespeople } from '../lib/useSalespeople'
@@ -25,6 +28,9 @@ interface Customer {
   // forgetting to run migration 009) so they remain readable rather than
   // silently dropped from queries.
   customer_type: 'cash' | 'debtor' | 'wholesale'; segment: string
+  // Wholesale classification (23 Dec 2026), see src/lib/customerClassification.ts.
+  // Replaces Corporate / Wholesaler on screen; `segment` is still stored.
+  business_type?: string | null; region?: string | null; area?: string | null
   whatsapp: string; email: string; phone: string
   address: string                  // physical / postal address
   tin_number: string | null        // Tanzanian TIN, raw entry, format NNN-NNN-NNN
@@ -104,6 +110,10 @@ const LIST_COLUMNS = [
   'tin_number', 'credit_limit', 'payment_terms', 'assigned_salesperson_id',
   'balance', 'crown_points', 'is_active', 'is_hidden',
   'last_purchase_date', 'notes', 'stage_paused', 'life_stage',
+  'business_type', 'region', 'area',
+  // Needed for the Pending approval badge, filter and the Approve / Reject
+  // banner. Left out at first (22 Dec), so none of those could ever show.
+  'approval_status', 'approval_requested_at',
 ].join(', ')
 
 // ─── List cache ─────────────────────────────────────────────────────────────
@@ -156,6 +166,7 @@ const EMPTY_FORM = {
   // the row.
   customer_type: 'cash' as 'cash' | 'wholesale' | 'debtor',
   segment: 'Retail',
+  business_type: '', region: '', area: '',
   whatsapp: '', email: '', phone: '', address: '',
   tin_number: '',
   credit_limit: '0', payment_terms: 'COD', notes: '', assigned_salesperson_id: ''
@@ -235,6 +246,9 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   const [overdueOnly, setOverdueOnly] = useState(false)
   const setTab = (t: 'cash'|'wholesale') => {
     setExpandedCustomerKey(null)
+    // The type filter means "segment" on retail and "business type" on
+    // wholesale, so a value from one tab is meaningless on the other.
+    setSegFilter('all'); setRegionFilter('all')
     setTabState(t); onTabChange?.(t)
     // Refresh-proof: App seeds its state from this key on boot.
     try { localStorage.setItem('malkia.customers.tab', t) } catch { /* private mode */ }
@@ -260,7 +274,10 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
 
   const [customers, setCustomers] = useState<Customer[]>([])
   const [search, setSearch] = useState('')
+  // On the wholesale tab this holds a business type ('none' = not set yet);
+  // on the retail tab it is still the old segment.
   const [segFilter, setSegFilter] = useState('all')
+  const [regionFilter, setRegionFilter] = useState('all')
   const [stageFilter, setStageFilter] = useState<'all'|'unclassified'|LifeStage>('all')
   const [showPausedOnly, setShowPausedOnly] = useState(false)
   // When true, the wholesale list shows soft-hidden contacts too. Hidden
@@ -282,7 +299,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   const [toastType, setToastType] = useState<'success'|'error'>('success')
 
   // Views: list | ledger | form
-  const [view, setView] = useState<'list'|'ledger'|'form'|'restoring'>(
+  const [view, setView] = useState<'list'|'ledger'|'form'|'restoring'|'classify'>(
     // A saved open-profile id means we are on our way back to that
     // profile after a refresh — don't flash the list first (Joe, 5 Oct).
     openLedgerId ? 'restoring' : 'list'
@@ -529,6 +546,10 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   }
 
   const showToast = (msg: string, type: 'success'|'error' = 'success') => { setToast(msg); setToastType(type) }
+  // Wholesale customers still missing a business type or a region.
+  const toClassify = useMemo(
+    () => tab === 'wholesale' ? customers.filter(c => c.customer_type !== 'cash' && (!c.business_type || !c.region)).length : 0,
+    [customers, tab])
 
   // ── Keep the reader's place in the list ──────────────────────────────────
   // The list, a customer's profile and the edit form all share one scrolling
@@ -604,6 +625,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
       name: c.name, company: c.company || '', contact_person: c.contact_person || '',
       customer_type: ct,
       segment: c.segment, whatsapp: c.whatsapp || '', email: c.email || '',
+      business_type: c.business_type || '', region: c.region || '', area: c.area || '',
       phone: (c as any).phone || '', address: (c as any).address || '',
       tin_number: (c as any).tin_number || '',
       credit_limit: String(c.credit_limit || 0),
@@ -642,6 +664,10 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
     const displayName = isWholesale ? form.company.trim() : form.name.trim()
     if (!displayName) { showToast(isWholesale ? 'Company name required' : 'Customer name required', 'error'); return }
     if (isWholesale && !(form as any).contact_person?.trim()) { showToast('Contact person required', 'error'); return }
+    // New wholesale customers must be classified, or the follow-up reports
+    // fill up with "not set". Existing ones are caught up on the Classify screen.
+    if (isWholesale && !selected && !form.business_type) { showToast('Choose the business type (baby shop, pharmacy, ...)', 'error'); return }
+    if (isWholesale && !selected && !form.region) { showToast('Choose the region this customer is in', 'error'); return }
     if (form.customer_type === 'cash' && !form.whatsapp.trim()) { showToast('WhatsApp number required for cash contacts', 'error'); return }
     setSaving(true)
     try {
@@ -656,6 +682,11 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
         // until the quarterly re-grade upgrades them on real volume.
         ...(form.customer_type === 'wholesale' && !selected ? { credit_tier: 'A', credit_days: 7 } : {}),
         segment: form.segment.toLowerCase(),
+        ...(isWholesale ? {
+          business_type: form.business_type || null,
+          region: form.region || null,
+          area: form.region === DAR ? (form.area || null) : null,
+        } : {}),
         whatsapp: form.whatsapp.trim() || null,
         email: form.email.trim() || null,
         phone: (form as any).phone?.trim() || null,
@@ -807,7 +838,10 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
       // is on. The cash tab ignores this flag (no hide UI on cash side).
       if (tab === 'wholesale' && !showHidden && c.is_hidden) return false
       if (tab === 'wholesale' && pendingOnly && (c as any).approval_status !== 'pending') return false
-      if (segFilter !== 'all' && c.segment !== segFilter.toLowerCase()) return false
+      if (tab === 'wholesale') {
+        if (segFilter === 'none' ? !!c.business_type : (segFilter !== 'all' && c.business_type !== segFilter)) return false
+        if (regionFilter === 'none' ? !!c.region : (regionFilter !== 'all' && c.region !== regionFilter)) return false
+      } else if (segFilter !== 'all' && c.segment !== segFilter.toLowerCase()) return false
       if (tab === 'wholesale' && spFilter !== 'all') {
         const sp = (c as any).assigned_salesperson_id || null
         if (spFilter === 'none' ? sp !== null : sp !== spFilter) return false
@@ -820,7 +854,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
       }
       return true
     })
-  }, [customers, tab, showHidden, segFilter, spFilter, deferredSearch, stageFilter, showPausedOnly, overdueOnly, pastDue, pendingOnly])
+  }, [customers, tab, showHidden, segFilter, spFilter, deferredSearch, stageFilter, showPausedOnly, overdueOnly, pastDue, pendingOnly, regionFilter])
 
   // ── Sort wiring ────────────────────────────────────────────────────────
   // Uses useTableSort: click to sort, shift-click for multi-column.
@@ -833,7 +867,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
       case 'customer_number':   return row.customer_number
       case 'name':              return row.name
       case 'company':           return row.company || row.name
-      case 'segment':           return row.segment
+      case 'segment':           return row.customer_type === 'cash' ? row.segment : (businessTypeLabel(row.business_type) || 'zzz')   // unclassified sort last
       case 'whatsapp':          return row.whatsapp
       case 'payment_terms':     return creditDays(row)   // sorts shortest to longest credit, not by the letters
       case 'credit_limit':      return row.credit_limit ?? 0
@@ -906,7 +940,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   // be put back where it was; otherwise every change of filter starts small.
   const keptRows = () => (listPlace && listPlace.tab === tab ? Math.max(WINDOW_STEP, listPlace.rows) : WINDOW_STEP)
   const [windowSize, setWindowSize] = useState(keptRows)
-  useEffect(() => { setWindowSize(keptRows()) }, [WINDOW_STEP, tab, deferredSearch, segFilter, spFilter, stageFilter, showPausedOnly, showHidden, overdueOnly, pendingOnly])
+  useEffect(() => { setWindowSize(keptRows()) }, [WINDOW_STEP, tab, deferredSearch, segFilter, spFilter, stageFilter, showPausedOnly, showHidden, overdueOnly, pendingOnly, regionFilter])
   // ── Export (current filtered + sorted view) ────────────────────────────
   // Excel via the xlsx dependency; PDF via a print window (the browser's
   // "Save as PDF"), which needs no extra library and matches how invoices
@@ -916,7 +950,9 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
     Name: c.name,
     Company: c.company || '',
     Contact: (c as any).contact_person || '',
-    Segment: c.segment || '',
+    ...(c.customer_type === 'cash'
+      ? { Segment: c.segment || '' }
+      : { 'Business Type': businessTypeLabel(c.business_type), Region: c.region || '', Area: c.area || '' }),
     WhatsApp: c.whatsapp || '',
     Terms: c.payment_terms || '',
     'Credit Limit': c.credit_limit || 0,
@@ -1041,7 +1077,8 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
               <div style={{ display:'flex',alignItems:'center',gap:10 }}>
                 <span style={{ fontFamily:'var(--mono)',fontSize:11,color:'var(--accent)',background:'var(--accent-dim)',padding:'2px 8px',borderRadius:4 }}>{selected.customer_number}</span>
                 <div className="page-title" style={{ margin:0 }}>{selected.name}</div>
-                <span className="pill pill-gray" style={{ fontSize:9,textTransform:'uppercase' }}>{selected.segment}</span>
+                <span className="pill pill-gray" style={{ fontSize:9,textTransform:'uppercase' }}>{businessTypeLabel(selected.business_type) || 'Type not set'}</span>
+                {selected.region && <span className="pill pill-gray" style={{ fontSize:9,textTransform:'uppercase' }}>{selected.area ? `${selected.area}, ${selected.region}` : selected.region}</span>}
               </div>
               <div className="page-sub">{selected.company || (selected.customer_type === 'cash' ? 'Cash Customer' : 'Debtor')} · {ledger.length} entries</div>
             </div>
@@ -1315,6 +1352,19 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
   }
 
   // ── FORM VIEW ────────────────────────────────────────────────────────────
+  if (view === 'classify') {
+    return (
+      <>
+        <WholesaleClassify
+          customers={customers.filter(c => c.customer_type !== 'cash' && c.is_active !== false)}
+          onClose={() => setView('list')}
+          onSaved={() => { setView('list'); invalidateCustomerCache(); load({ force: true }) }}
+          showToast={showToast} />
+        {toast && <Toast message={toast} type={toastType} onClose={() => setToast('')} />}
+      </>
+    )
+  }
+
   if (view === 'form') {
     // Treat legacy 'debtor' the same as the canonical 'wholesale' on the
     // form. On save we coerce to 'wholesale', completing the migration row
@@ -1349,11 +1399,20 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                   <option value="wholesale">Wholesale Contact</option>
                 </select>
               </FG>
-              <FG label="Segment" req>
-                <select className="form-input" value={form.segment} onChange={e => setF('segment', e.target.value)}>
-                  {SEGMENTS[(formTypeValue as 'cash'|'wholesale')].map(s => <option key={s}>{s}</option>)}
-                </select>
-              </FG>
+              {isWholesale ? (
+                <FG label="Business Type" req>
+                  <select className="form-input" value={form.business_type} onChange={e => setF('business_type', e.target.value)}>
+                    <option value="">Choose…</option>
+                    {BUSINESS_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  </select>
+                </FG>
+              ) : (
+                <FG label="Segment" req>
+                  <select className="form-input" value={form.segment} onChange={e => setF('segment', e.target.value)}>
+                    {SEGMENTS[(formTypeValue as 'cash'|'wholesale')].map(s => <option key={s}>{s}</option>)}
+                  </select>
+                </FG>
+              )}
             </div>
             {isWholesale ? (
               <>
@@ -1388,6 +1447,22 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                     <input className="form-input" placeholder="Plot 45, Masaki, Dar es Salaam"
                       title="Used on invoices and statements"
                       value={(form as any).address || ''} onChange={e => setF('address', e.target.value)} />
+                  </FG>
+                </div>
+                <div className="form-row">
+                  <FG label="Region" req>
+                    <select className="form-input" value={form.region} title="Used to group customers for follow-up, visits and sales by region"
+                      onChange={e => { setF('region', e.target.value); if (e.target.value !== DAR) setF('area', '') }}>
+                      <option value="">Choose…</option>
+                      {REGIONS.map(r => <option key={r} value={r}>{r}</option>)}
+                    </select>
+                  </FG>
+                  <FG label="Area (Dar es Salaam only)">
+                    <select className="form-input" value={form.region === DAR ? form.area : ''} disabled={form.region !== DAR}
+                      onChange={e => setF('area', e.target.value)}>
+                      <option value="">{form.region === DAR ? 'Choose…' : 'Not needed outside Dar'}</option>
+                      {DAR_AREAS.map(a => <option key={a} value={a}>{a}</option>)}
+                    </select>
                   </FG>
                 </div>
               </>
@@ -1564,7 +1639,15 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
           <div className="page-actions">
             <button className="btn btn-ghost btn-sm" onClick={refreshCustomers}><Ic n="refresh" /> Refresh</button>
             {canAddContact ? (
-              <button className="btn btn-primary btn-sm" onClick={openAdd}><Ic n="plus" s={13} /> Add {tab === 'cash' ? 'Contact' : 'Wholesale Contact'}</button>
+              <>
+                {tab === 'wholesale' && canEditCustomers && (
+                  <button className="btn btn-ghost btn-sm" onClick={() => { leaveList(); setView('classify') }}
+                    title="Set business type, region and area for wholesale customers in one screen">
+                    Classify{toClassify > 0 ? ` (${toClassify} to do)` : ''}
+                  </button>
+                )}
+                <button className="btn btn-primary btn-sm" onClick={openAdd}><Ic n="plus" s={13} /> Add {tab === 'cash' ? 'Contact' : 'Wholesale Contact'}</button>
+              </>
             ) : (
               <span style={{ fontSize: 11, color: 'var(--text3)', display: 'flex', alignItems: 'center', gap: 6 }}>
                 Read-only · ask a manager to add wholesale customers
@@ -1590,6 +1673,9 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
       )}
 
       {!isMobile && accountSummary}
+      {tab === 'wholesale' && !loading && customers.length > 0 && (
+        <BusinessTypeSummary customers={customers.filter(c => c.is_active !== false && !c.is_hidden)} active={segFilter} onPick={setSegFilter} tzs={tzs} />
+      )}
 
       {/* Tabs */}
       <div className="customer-type-tabs" style={{ display:'flex',gap:4,background:'var(--surface2)',border:'1px solid var(--border)',borderRadius:'var(--r)',padding:4,marginBottom:20,width:'fit-content' }}>
@@ -1615,10 +1701,25 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
           </button>
         )}
         <div className="customer-options" id={customerOptionsId} hidden={isMobile && !mobileOptionsOpen}>
-          <select className="form-input" aria-label="Segment" style={{ fontSize:12,padding:'7px 10px',width:150 }} value={segFilter} onChange={e => setSegFilter(e.target.value)}>
-            <option value="all">All Segments</option>
-            {SEGMENTS[tab==='cash'?'cash':'wholesale'].map(s => <option key={s} value={s.toLowerCase()}>{s}</option>)}
-          </select>
+          {tab === 'wholesale' ? (
+            <>
+              <select className="form-input" aria-label="Business type" style={{ fontSize:12,padding:'7px 10px',width:170 }} value={segFilter} onChange={e => setSegFilter(e.target.value)}>
+                <option value="all">All Business Types</option>
+                {BUSINESS_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                <option value="none">Not set yet</option>
+              </select>
+              <select className="form-input" aria-label="Region" style={{ fontSize:12,padding:'7px 10px',width:160 }} value={regionFilter} onChange={e => setRegionFilter(e.target.value)}>
+                <option value="all">All Regions</option>
+                {REGIONS.filter(r => customers.some(c => c.region === r)).map(r => <option key={r} value={r}>{r}</option>)}
+                <option value="none">Not set yet</option>
+              </select>
+            </>
+          ) : (
+            <select className="form-input" aria-label="Segment" style={{ fontSize:12,padding:'7px 10px',width:150 }} value={segFilter} onChange={e => setSegFilter(e.target.value)}>
+              <option value="all">All Segments</option>
+              {SEGMENTS.cash.map(s => <option key={s} value={s.toLowerCase()}>{s}</option>)}
+            </select>
+          )}
           {tab==='wholesale' && (
             <>
               <select className="form-input" style={{ fontSize:12,padding:'7px 10px',width:170 }} value={spFilter} onChange={e => setSpFilter(e.target.value)}
@@ -1815,7 +1916,9 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                                         {(c as any).approval_status === 'pending' && wholesale && <div><dt>Status</dt><dd style={{ color: '#f59e0b', fontWeight: 700 }}>Pending approval</dd></div>}
                                         {c.is_hidden && wholesale && <div><dt>Status</dt><dd>Hidden</dd></div>}
                                         {c.stage_paused && !wholesale && <div><dt>Status</dt><dd>Paused</dd></div>}
-                                        {c.segment && <div><dt>Segment</dt><dd>{c.segment}</dd></div>}
+                                        {wholesale
+                                          ? <><div><dt>Business type</dt><dd>{businessTypeLabel(c.business_type) || 'Not set'}</dd></div>{c.region && <div><dt>Region</dt><dd>{c.area ? `${c.area}, ${c.region}` : c.region}</dd></div>}</>
+                                          : c.segment && <div><dt>Segment</dt><dd>{c.segment}</dd></div>}
                                         {wholesale ? (
                                           <>
                                             <div><dt>Credit limit</dt><dd>{c.credit_limit > 0 ? tzs(c.credit_limit) : 'Unlimited'}</dd></div>
@@ -1868,7 +1971,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                     <SortableTh label="Number" sortKey="customer_number" onHeaderClick={onHeaderClick} getSortIndex={getSortIndex} getSortDir={getSortDir} />
                     <SortableTh label={tab==='cash'?'Contact Name':'Customer / Company'} sortKey={tab==='cash'?'name':'company'} onHeaderClick={onHeaderClick} getSortIndex={getSortIndex} getSortDir={getSortDir} />
                     {tab==='cash' && <SortableTh label="Life Stage" sortKey="life_stage" onHeaderClick={onHeaderClick} getSortIndex={getSortIndex} getSortDir={getSortDir} />}
-                    <SortableTh label="Segment" sortKey="segment" onHeaderClick={onHeaderClick} getSortIndex={getSortIndex} getSortDir={getSortDir} />
+                    <SortableTh label={tab === 'wholesale' ? 'Business Type' : 'Segment'} sortKey="segment" onHeaderClick={onHeaderClick} getSortIndex={getSortIndex} getSortDir={getSortDir} />
                     {tab==='cash'
                       ? <SortableTh label="WhatsApp" sortKey="whatsapp" onHeaderClick={onHeaderClick} getSortIndex={getSortIndex} getSortDir={getSortDir} />
                       : <SortableTh label="Credit Period" sortKey="payment_terms" onHeaderClick={onHeaderClick} getSortIndex={getSortIndex} getSortDir={getSortDir} />}
@@ -1915,7 +2018,16 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
                           <LifeStagePill stage={c.life_stage ?? null} />
                         </td>
                       )}
-                      <td><span className="pill pill-gray" style={{ fontSize:9,textTransform:'capitalize' }}>{c.segment}</span></td>
+                      <td>
+                        {tab === 'wholesale' ? (
+                          <>
+                            {c.business_type
+                              ? <span className="pill pill-gray" style={{ fontSize:9,whiteSpace:'nowrap' }}>{businessTypeLabel(c.business_type)}</span>
+                              : <span style={{ fontSize:9,padding:'1px 5px',borderRadius:3,background:'rgba(245,158,11,.14)',color:'#f59e0b',fontWeight:700,whiteSpace:'nowrap' }}>NOT SET</span>}
+                            {c.region && <div style={{ fontSize:10,color:'var(--text3)',marginTop:2,whiteSpace:'nowrap' }}>{c.area || c.region}</div>}
+                          </>
+                        ) : <span className="pill pill-gray" style={{ fontSize:9,textTransform:'capitalize' }}>{c.segment}</span>}
+                      </td>
                       {tab==='cash'
                         ? <td className="td-mono" style={{ fontSize:11,color:'#25D366' }}>{c.whatsapp||'—'}</td>
                         : <td style={{ fontSize:12,color:'var(--text)',whiteSpace:'nowrap' }} title={`Payment terms: ${c.payment_terms||'COD'}`}>{creditPeriodLabel(c)}</td>
