@@ -450,7 +450,14 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
     })
   }, [openLedgerId, customers, restored])
 
+  // Each load takes a ticket. Only the newest ticket may put rows on screen.
+  // Without this a slow load for one tab could finish after the person had
+  // already switched to the other tab and overwrite its list: Wholesale
+  // selected, retail contacts showing (Joe, 26 Dec 2026; reproduced live by
+  // clicking Retail then Wholesale while the 2,600 retail contacts loaded).
+  const loadTicket = useRef(0)
   const load = async (opts: { force?: boolean } = {}) => {
+    const ticket = ++loadTicket.current
     // Serve the last answer instantly when it is still warm. Tab switches and
     // coming back from a ledger or a statement were both full reloads before
     // this, which on mobile data meant staring at a spinner for a list the
@@ -461,6 +468,9 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
     }
 
     setLoading(true)
+    // Rows on screen that belong to the other tab are dropped at once, so the
+    // wrong list is never shown while this tab's own list is on its way.
+    setCustomers(prev => prev.some(c => (c.customer_type === 'cash') !== (tab === 'cash')) ? [] : prev)
 
     // For the wholesale tab, accept BOTH 'wholesale' (canonical) AND
     // 'debtor' (legacy) so a partially-migrated DB still renders correctly.
@@ -531,7 +541,11 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
       if (from > PAGE * 50) break
     }
 
-    if (all.length === 0 && customers.length === 0) { setLoading(false); return }
+    // A newer load has started since (the person switched tab or saved):
+    // this answer is for a list no longer on screen. Keep it for that tab's
+    // next visit, but leave the screen to the newer load.
+    const superseded = ticket !== loadTicket.current
+    if (all.length === 0 && customers.length === 0) { if (!superseded) setLoading(false); return }
 
     const rows: Customer[] = tab === 'cash'
       ? all.map(r => {
@@ -541,6 +555,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
       : all
 
     writeListCache(tab, rows)
+    if (superseded) return
     setCustomers(rows)
     setLoading(false)
   }
@@ -836,6 +851,7 @@ export default function Customers({ onNav, onViewStatement, onReceipt, initialTa
       if (tab === 'wholesale' && overdueOnly && !(pastDue.byCust[c.id] > 0)) return false
       // On the wholesale tab, hide soft-hidden contacts unless the toggle
       // is on. The cash tab ignores this flag (no hide UI on cash side).
+      if ((c.customer_type === 'cash') !== (tab === 'cash')) return false   // never list the other tab's rows
       if (tab === 'wholesale' && !showHidden && c.is_hidden) return false
       if (tab === 'wholesale' && pendingOnly && (c as any).approval_status !== 'pending') return false
       if (tab === 'wholesale') {
