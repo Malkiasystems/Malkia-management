@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../../lib/supabase'
 import { tzs } from '../../lib/utils'
-import { checkReference, learnRefShape } from '../../lib/refGuard'
+import { checkReference, learnRefShape, findSameAmountReceipt, sameAmountMessage } from '../../lib/refGuard'
 import {
   type Debtor,
   type OpenInvoice,
@@ -354,6 +354,14 @@ export default function CustomerReceiptBatchInner({
           // rest of the batch only if the operator re-posts; first pass
           // treats a warn as a stop for THIS row so it gets human eyes.
           if (g.verdict === 'warn') throw new Error(`NEEDS REVIEW: ${g.reasons[0]} Post this one from the single-receipt screen if it is genuine.`)
+        }
+
+        // Same customer, same amount, within a week. Like a reference
+        // warning, a batch row does not post through it: it gets human eyes
+        // on the single-receipt screen, where the earlier receipt is shown.
+        const sameAmount = await findSameAmountReceipt({ customerId: cust.id, amount, postingDate })
+        if (sameAmount) {
+          throw new Error(`NEEDS REVIEW: ${sameAmountMessage((cust as any).company || cust.name, amount, sameAmount)} Post this one from the single-receipt screen if it is a separate payment.`)
         }
 
         const { data, error } = await supabase.rpc('post_trade_voucher', { p: {

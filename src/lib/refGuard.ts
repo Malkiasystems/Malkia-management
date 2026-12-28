@@ -270,3 +270,66 @@ export async function recordRefGuardOverride(args: {
     })
   } catch { /* the override flag on the voucher still tells the story */ }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Same customer, same amount (28 Dec 2026)
+//
+// The reference checks above cannot catch one payment entered twice when the
+// second entry carries a completely different reference (or none). What the
+// two entries still share is the customer and the amount. So before a
+// customer receipt posts, look for another receipt from that customer for
+// exactly that amount within a week either side.
+//
+// This is a WARNING, never a block: customers really do pay the same amount
+// twice in a week (instalments, a pharmacy paying 50,000 each visit). Since
+// August 2026 there were 14 genuine cases. The cashier is shown the earlier
+// receipt and decides; if they post anyway it is recorded, and the super
+// admin sees it on the bell the same day.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const SAME_AMOUNT_WINDOW_DAYS = 7
+
+export interface SameAmountReceipt { ref: string; postingDate: string; paymentRef: string | null; postedBy: string | null }
+
+/** The most recent posted receipt from this customer for exactly this amount, near this date. Never throws. */
+export async function findSameAmountReceipt(args: {
+  customerId: string; amount: number; postingDate: string
+}): Promise<SameAmountReceipt | null> {
+  try {
+    if (!args.customerId || !(args.amount > 0)) return null
+    const d = new Date(args.postingDate + 'T00:00:00Z')
+    if (isNaN(d.getTime())) return null
+    const iso = (offset: number) => new Date(d.getTime() + offset * 86400000).toISOString().slice(0, 10)
+    const { data, error } = await supabase.from('vouchers')
+      .select('ref, posting_date, payment_ref, posted_by')
+      .eq('type', 'cash_receipt').eq('status', 'posted')
+      .eq('customer_id', args.customerId).eq('total_amount', args.amount)
+      .gte('posting_date', iso(-SAME_AMOUNT_WINDOW_DAYS)).lte('posting_date', iso(SAME_AMOUNT_WINDOW_DAYS))
+      .order('created_at', { ascending: false }).limit(1)
+    if (error || !data?.length) return null
+    const v = data[0] as any
+    return { ref: v.ref, postingDate: v.posting_date, paymentRef: v.payment_ref || null, postedBy: v.posted_by || null }
+  } catch { return null }
+}
+
+/** The wording shown to the cashier, shared by the single and batch screens. */
+export function sameAmountMessage(customerName: string, amount: number, hit: SameAmountReceipt): string {
+  return `${customerName} already has a receipt for TZS ${Math.round(amount).toLocaleString()}: ${hit.ref} dated ${hit.postingDate}` +
+    (hit.paymentRef ? `, reference ${hit.paymentRef}` : '') + (hit.postedBy ? `, entered by ${hit.postedBy.trim()}` : '') +
+    `. Check this is not the same payment entered twice.`
+}
+
+/** Record that a receipt was posted after the same-amount warning, so it reaches the bell. */
+export async function recordSameAmountPosted(args: {
+  voucherRef: string; paymentRef: string; depositAccountId: string; hit: SameAmountReceipt; postedBy: string
+}): Promise<void> {
+  try {
+    await supabase.from('ref_guard_overrides').insert({
+      voucher_ref: args.voucherRef, payment_ref: args.paymentRef || null,
+      deposit_account_id: args.depositAccountId,
+      matched_voucher_ref: args.hit.ref, matched_payment_ref: args.hit.paymentRef,
+      reason: 'Same customer and same amount as ' + args.hit.ref + ' within ' + SAME_AMOUNT_WINDOW_DAYS + ' days. Posted after the warning.',
+      overridden_by: args.postedBy,
+    })
+  } catch { /* the receipt itself is posted; the record is best effort */ }
+}

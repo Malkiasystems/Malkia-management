@@ -7,7 +7,7 @@ import { nextRef, insertJournalWithRetry } from '../../lib/refs'
 import { today, getPostedBy } from '../../lib/utils'
 import { validatePostingDate } from '../../lib/dateValidation'
 import { useAuth } from '../../lib/useAuth'
-import { checkReference, learnRefShape, recordRefGuardOverride } from '../../lib/refGuard'
+import { checkReference, learnRefShape, recordRefGuardOverride, findSameAmountReceipt, sameAmountMessage, recordSameAmountPosted, type SameAmountReceipt } from '../../lib/refGuard'
 import type { Page } from '../../lib/types'
 import {
   CustomerPaymentFlow,
@@ -376,7 +376,15 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
         const ok = window.confirm(`This receipt is TZS ${fmt(paymentState.unallocatedCredit)} more than ${nm} currently owes.\n\nThe extra will sit as a credit on their account (they will show as in credit). Post anyway?`)
         if (!ok) return
       }
-      await postCustomerReceipt(amount, overrideAudit)
+      // Same customer, same amount, within a week: the one duplicate the
+      // reference checks cannot see. Warn and let the cashier decide.
+      const cust = paymentState.selectedCustomer
+      const sameAmount = await findSameAmountReceipt({ customerId: cust.id, amount, postingDate: form.date })
+      if (sameAmount) {
+        const nm = (cust as any).company || cust.name || 'This customer'
+        if (!window.confirm(`${sameAmountMessage(nm, amount, sameAmount)}\n\nIf it is the same payment, press Cancel. If it is a separate payment, press OK to post.`)) return
+      }
+      await postCustomerReceipt(amount, overrideAudit, sameAmount)
     } else {
       if (!form.otherReceivedFrom.trim()) { showToast('Enter who paid', 'error'); return }
       if (!form.otherIncomeAccountId) { showToast('Select income / credit account', 'error'); return }
@@ -384,7 +392,7 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
     }
   }
 
-  const postCustomerReceipt = async (amount: number, overrideAudit?: Record<string, string | undefined>) => {
+  const postCustomerReceipt = async (amount: number, overrideAudit?: Record<string, string | undefined>, sameAmount?: SameAmountReceipt | null) => {
     if (!paymentState.selectedCustomer || !arAccount) return
     setPosting(true)
     const cust = paymentState.selectedCustomer
@@ -399,6 +407,10 @@ export default function CashReceipt({ onNav: _onNav, prefill }: Props) {
       if (error) throw error
       if (form.transactionId.trim() && form.method !== 'cash') {
         learnRefShape(form.depositAccountId, form.transactionId.trim())
+      }
+      // Posted through the same-amount warning: put it on the super admin's bell.
+      if (sameAmount) {
+        recordSameAmountPosted({ voucherRef: data.ref, paymentRef: form.transactionId.trim(), depositAccountId: form.depositAccountId, hit: sameAmount, postedBy: getPostedBy() })
       }
 
       const allocCount = paymentState.allocations.filter(a => a.allocation > 0).length
