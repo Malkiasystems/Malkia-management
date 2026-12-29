@@ -44,6 +44,17 @@
 
   /* Keep wide registers and report tables scrollable inside their own card. */
   .app-content-scroll .table-wrap { overscroll-behavior-inline: contain; }
+  /* The card rule above lets text break anywhere, and tables inherited it.
+     A column whose text may break between any two letters can shrink to one
+     letter wide, so wide tables were squeezed to the screen and read one
+     letter per line instead of scrolling sideways (Joe, 29 Dec 2026).
+     Cells in a scrollable table break only between words again, so the
+     table keeps a readable width and the wrap scrolls. The stacked voucher
+     line tables and the compact record lists lay themselves out and are
+     left alone. */
+  .app-content-scroll .table-wrap:not(.voucher-line-table) table:not(.compact-record-table) :is(th, td) {
+    overflow-wrap: normal;
+  }
   .app-content-scroll :is(.table-wrap, .tabs):focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
