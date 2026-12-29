@@ -4,6 +4,7 @@ import { BrandsSalesFilter, useBrandsSalesFilter } from '../components/BrandsSal
 import { scopeWholesaleSales, brandsScopeLabels } from '../lib/brandsSales'
 import { MATERNITY_VOUCHER_FILTER } from '../lib/brandsExpense'
 import { useCostVisibility, HIDDEN } from '../lib/costVisibility'
+import { useIsMobile } from '../lib/useIsMobile'
 import { tzs, localIso } from '../lib/utils'
 import { useCategories } from '../lib/useCategories'
 import CategoryFilter, { makeCategoryPredicate } from '../components/CategoryFilter'
@@ -20,6 +21,7 @@ interface Props {
 
 export default function SalesDayBook({ onEdit }: Props) {
   const vis = useCostVisibility()
+  const isMobile = useIsMobile()
   const [sales, setSales] = useState<SDBSale[]>([])
   // Day Close status: if today has been closed (daily_closes), say so and show
   // the variance — this page is where the cashier lands after closing.
@@ -859,7 +861,35 @@ export default function SalesDayBook({ onEdit }: Props) {
                   </div>
 
                   {/* Line Items */}
-                  {(s.voucher_lines || []).length > 0 && (
+                  {/* On a phone the eight-column table was squeezed until every
+                      heading and product name broke one letter per line (Joe,
+                      29 Dec 2026). Phones get one compact block per item
+                      instead, showing the same figures; wider screens keep the
+                      table unchanged. */}
+                  {(s.voucher_lines || []).length > 0 && isMobile && (
+                    <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--r)', overflow: 'hidden' }}>
+                      {(s.voucher_lines as any[]).map((l, li) => {
+                        const linePct = l.unit_price > 0 ? Math.round(((l.unit_price - l.unit_cost) / l.unit_price) * 100) : 0
+                        return (
+                          <div key={li} style={{ padding: '10px 12px', borderTop: li ? '1px solid var(--border)' : 'none' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
+                              <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)', minWidth: 0 }}>{l.products?.name || '—'}</div>
+                              <div style={{ fontFamily: 'var(--mono)', fontWeight: 700, fontSize: 13, color: 'var(--green)', whiteSpace: 'nowrap' }}>{(l.total || 0).toLocaleString()}</div>
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>
+                              <span style={{ fontFamily: 'var(--mono)' }}>{l.products?.sku || '—'}</span>{l.products?.category ? ` · ${l.products.category}` : ''}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: 'var(--text2)', marginTop: 4, fontFamily: 'var(--mono)', display: 'flex', flexWrap: 'wrap', gap: '2px 12px' }}>
+                              <span style={{ whiteSpace: 'nowrap' }}>{l.qty} × {(l.unit_price || 0).toLocaleString()}</span>
+                              <span style={{ whiteSpace: 'nowrap', color: 'var(--text3)' }}>cost {(l.unit_cost || 0).toLocaleString()}</span>
+                              <span style={{ whiteSpace: 'nowrap', color: 'var(--green)' }}>margin {linePct}%</span>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                  {(s.voucher_lines || []).length > 0 && !isMobile && (
                     <div className="table-wrap">
                       <table>
                         <thead>
